@@ -1,0 +1,30 @@
+# SentinelRX Phase 5 Reliability Configuration (M4: GaussNNEns, Calibration, OOD)
+seed: 42
+n_folds: 5
+endpoint: auc
+
+features:
+  rna_top_k: 512
+  mut_top_k: 128
+  morgan_radius: 2
+  morgan_bits: 512
+
+gauss_nn_ens:
+  n_members: 5
+  hidden_dim: 128
+  dropout: 0.2
+  batch_size: 256
+  max_epochs: 35
+  patience: 6
+  inner_val_fraction: 0.15
+  lr: 0.001
+  weight_decay: 0.0001
+  use_amp: true
+
+calibration:
+  nominal_coverage: 0.90
+
+ood:
+  pca_components: 32
+  cell_quantile: 0.95
+  drug_max_tanimoto_min: 0.35

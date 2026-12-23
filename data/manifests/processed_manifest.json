@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-13T12:39:24.679407+00:00",
+  "root_dir": "D:\\sentinelrx\\data\\processed",
+  "file_count": 8,
+  "entries": [
+    {
+      "relative_path": "compound_registry.parquet",
+      "sha256": "bcd346a3f7de940673465e9b15dc629cf442ada464e7328e0f54a3c73e6aaac7",
+      "size_bytes": 22981,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "ctrpv2_lung_external.parquet",
+      "sha256": "25acd6caaabe6333f4c675b3d98f0124945d7d3ac59e067fce52742969e51700",
+      "size_bytes": 1643612,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "gdsc2_lung_responses.parquet",
+      "sha256": "195d3de7ea9bbc4bae25b2f3c02ba5a685e11ab8c3281035a2ada9454864f7d0",
+      "size_bytes": 1033251,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "ingest_summary.json",
+      "sha256": "7620817e453bcd72fbbf804071088d55f44deb58f2d648425758f67be5d00b57",
+      "size_bytes": 711,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "lung_mut_damaging.parquet",
+      "sha256": "83cd49276a5941b5a802b8bf57e43d18399d5fb2c4b09ba82df4e4f13ab21bae",
+      "size_bytes": 11620835,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "lung_mut_hotspot.parquet",
+      "sha256": "de39db56226a72c77a62bdcad0dd4349c662136c6ac087e8ebf93ed0dbd068dc",
+      "size_bytes": 97236,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "lung_rna_expression.parquet",
+      "sha256": "a6a2d878a48983eaee054916a87f7fb7e87b00d259c6e49fc2056be436888a30",
+      "size_bytes": 30085019,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    },
+    {
+      "relative_path": "reactome_human_pathways.parquet",
+      "sha256": "bf545f3b6003c3a6d6f669560ba47e2b7c303c35cdfdde4ee11a6ce6e110207a",
+      "size_bytes": 589301,
+      "source": "SentinelRX Phase 1 Harmonized Output",
+      "release": "lung_pilot_v1",
+      "licence": "Derived from GDSC2/DepMap26Q3/CSA/Reactome"
+    }
+  ]
+}

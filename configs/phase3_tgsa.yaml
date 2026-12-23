@@ -1,0 +1,26 @@
+# SentinelRX Phase 3 TGSA Configuration (M2 Primary Deep Model)
+seed: 42
+n_folds: 5
+endpoint: auc
+
+features:
+  gene_graph_top_k: 256
+  reactome_max_pathway_size: 250
+  reactome_min_shared_pathways: 1
+
+model:
+  hidden_dim: 128
+  drug_gnn_layers: 3
+  cell_gnn_layers: 2
+  sa_top_k: 8
+  dropout: 0.2
+
+training:
+  batch_size: 256
+  max_epochs: 35
+  patience: 6
+  inner_val_fraction: 0.15
+  lr: 0.001
+  weight_decay: 0.0001
+  grad_clip_norm: 2.0
+  use_amp: true

@@ -1,0 +1,78 @@
+# SentinelRX Phase 1 Secure Ingestion & Security Shield Configuration
+pilot:
+  cancer_type: lung
+  oncotree_lineage: Lung
+  endpoint: auc
+  auc_min: 0.0
+  auc_max: 1.0
+
+raw_sources:
+  - path: gdsc/GDSC2_fitted_dose_response_24Jul22.csv
+    source: GDSC2 Release 8.4 (ftp.sanger.ac.uk)
+    release: "8.4 (2022-07-24)"
+    licence: "Sanger / GDSC academic & research terms"
+  - path: gdsc/Cell_Lines_Details.xlsx
+    source: GDSC2 Release 8.4 (ftp.sanger.ac.uk)
+    release: "8.4"
+    licence: "Sanger / GDSC academic & research terms"
+  - path: gdsc/screened_compounds_rel_8.4.csv
+    source: GDSC2 Release 8.4 (ftp.sanger.ac.uk)
+    release: "8.4"
+    licence: "Sanger / GDSC academic & research terms"
+  - path: gdsc/GDSC_Fitted_Data_Description.pdf
+    source: GDSC2 Release 8.4 (ftp.sanger.ac.uk)
+    release: "8.4"
+    licence: "Sanger / GDSC academic & research terms"
+  - path: depmap/README.txt
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/Model.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/OmicsProfiles.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/Gene.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/PortalCompounds.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/OmicsExpressionTPMLogp1HumanProteinCodingGenes.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/OmicsSomaticMutationsMatrixHotspot.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/OmicsSomaticMutationsMatrixDamaging.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: depmap/OmicsSomaticMutations.csv
+    source: DepMap Public 26Q3 (depmap.org)
+    release: "26Q3"
+    licence: "CC BY 4.0 / DepMap terms"
+  - path: external/csa_data.zip
+    source: Cross-Study Benchmark (zenodo.org/records/15258883)
+    release: "Partin et al. 2026"
+    licence: "Zenodo benchmark terms"
+  - path: reactome/NCBI2Reactome_All_Levels.txt
+    source: Reactome (reactome.org/download/current)
+    release: "current (2026-12-10)"
+    licence: "CC BY 4.0 / Reactome"
+  - path: reactome/ReactomePathways.txt
+    source: Reactome (reactome.org/download/current)
+    release: "current (2026-12-10)"
+    licence: "CC BY 4.0 / Reactome"
+
+quarantine:
+  replicate_auc_spread_max: 0.35
+  zscore_outlier_abs_max: 6.0
+  require_canonical_smiles: true

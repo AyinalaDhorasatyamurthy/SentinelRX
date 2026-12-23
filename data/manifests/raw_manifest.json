@@ -1,0 +1,136 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-13T12:36:55.768544+00:00",
+  "root_dir": "D:\\sentinelrx\\data\\raw",
+  "file_count": 16,
+  "entries": [
+    {
+      "relative_path": "depmap/Gene.csv",
+      "sha256": "5974d0fdecc5047e13bbb33117452c36a5f4bcbd937a025bcf799c0aa707261b",
+      "size_bytes": 17756249,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/Model.csv",
+      "sha256": "65eb1895800e71a963a3ab56e5d08c8d006cb0d9e7aa68f7e34a3810a2a3cbc7",
+      "size_bytes": 789805,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/OmicsExpressionTPMLogp1HumanProteinCodingGenes.csv",
+      "sha256": "252d1fedc7014953b19ffe5d68151b4df973c8078b12c9e5ccd97e292548d177",
+      "size_bytes": 394997160,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/OmicsProfiles.csv",
+      "sha256": "4241e537f0b23139c0e525b4d78fb53ee65c5507771a33e2cd5debd78f7179ea",
+      "size_bytes": 882568,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/OmicsSomaticMutations.csv",
+      "sha256": "b8f89677d4ce2b724e48e2276f9a47f5b6fdaff3cab0bf115f90ef97c1be1cfd",
+      "size_bytes": 642018258,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/OmicsSomaticMutationsMatrixDamaging.csv",
+      "sha256": "736b7a82b4d1f234dc597a409d104186c282f01b0caa56365c27ff987ae49e20",
+      "size_bytes": 300957482,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/OmicsSomaticMutationsMatrixHotspot.csv",
+      "sha256": "0cbdacdce2355d2dd600d3741a36ae093dbe77d7bee44bde97411b1e96973058",
+      "size_bytes": 2701956,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/PortalCompounds.csv",
+      "sha256": "a5fdcf7774da39b6f7af187a599051713bb9fb492061ff23945692a6a1e27b88",
+      "size_bytes": 772558,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "depmap/README.txt",
+      "sha256": "5672d9e04f18320e9ca1d25747427275dcabb44bffe45eba34d196f1b44dd3ec",
+      "size_bytes": 48405,
+      "source": "DepMap Public 26Q3 (depmap.org)",
+      "release": "26Q3",
+      "licence": "CC BY 4.0 / DepMap terms"
+    },
+    {
+      "relative_path": "external/csa_data.zip",
+      "sha256": "0b7ec848d3ca9241796b5cc69c6ef70d73ce7e29bf8d5cf24cf0fb98b77016cb",
+      "size_bytes": 288561534,
+      "source": "Cross-Study Benchmark (zenodo.org/records/15258883)",
+      "release": "Partin et al. 2026",
+      "licence": "Zenodo benchmark terms"
+    },
+    {
+      "relative_path": "gdsc/Cell_Lines_Details.xlsx",
+      "sha256": "5520e779d25469f864de9cc5d42b99bf9632bd346607c0ee6a9ebad7ece17ac3",
+      "size_bytes": 117316,
+      "source": "GDSC2 Release 8.4 (ftp.sanger.ac.uk)",
+      "release": "8.4",
+      "licence": "Sanger / GDSC academic & research terms"
+    },
+    {
+      "relative_path": "gdsc/GDSC2_fitted_dose_response_24Jul22.csv",
+      "sha256": "9d6dc82b9a072bb00b6139dcd6c4c11de1e047f210382fb726e92ab8dd0eae2a",
+      "size_bytes": 39834719,
+      "source": "GDSC2 Release 8.4 (ftp.sanger.ac.uk)",
+      "release": "8.4 (2022-07-24)",
+      "licence": "Sanger / GDSC academic & research terms"
+    },
+    {
+      "relative_path": "gdsc/GDSC_Fitted_Data_Description.pdf",
+      "sha256": "734854184e903c0f7ba59f5127bb037ab352bb486da34262e967c66fece1c34f",
+      "size_bytes": 79968,
+      "source": "GDSC2 Release 8.4 (ftp.sanger.ac.uk)",
+      "release": "8.4",
+      "licence": "Sanger / GDSC academic & research terms"
+    },
+    {
+      "relative_path": "gdsc/screened_compounds_rel_8.4.csv",
+      "sha256": "d3cbb8b595980b36bf92d54af1da1dd995d2e2ce624c7cc70aacf2a754dce782",
+      "size_bytes": 46414,
+      "source": "GDSC2 Release 8.4 (ftp.sanger.ac.uk)",
+      "release": "8.4",
+      "licence": "Sanger / GDSC academic & research terms"
+    },
+    {
+      "relative_path": "reactome/NCBI2Reactome_All_Levels.txt",
+      "sha256": "272ca73c16eb285be1698e07c81912335a1d3804e125f789f5160dff150be243",
+      "size_bytes": 97248132,
+      "source": "Reactome (reactome.org/download/current)",
+      "release": "current (2026-12-10)",
+      "licence": "CC BY 4.0 / Reactome"
+    },
+    {
+      "relative_path": "reactome/ReactomePathways.txt",
+      "sha256": "b8103a50d625ffb6acd18cddffcce0ceb0fdf36b19392d104c32bb1fcc7e2f9f",
+      "size_bytes": 1596703,
+      "source": "Reactome (reactome.org/download/current)",
+      "release": "current (2026-12-10)",
+      "licence": "CC BY 4.0 / Reactome"
+    }
+  ]
+}

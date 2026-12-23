@@ -1,0 +1,13 @@
+# SentinelRX Phase 6 Explainability Configuration
+seed: 42
+n_folds: 5
+
+explainability:
+  ig_steps: 24
+  top_k_features: 15
+  top_k_pathways: 15
+  stability_top_k: 25
+  reactome_max_pathway_size: 250
+  reactome_resource_version: "Reactome_current_2026-12-10"
+  probe_sample_size: 250
+  non_causal_caveat: "Model-associated features and pathways reflect statistical attribution only; attribution is not causal biological evidence."

@@ -1,0 +1,44 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Raw, large, restricted, or runtime data (keep manifests & schemas tracked)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/quarantine/*
+!data/quarantine/.gitkeep
+
+# Artifacts, checkpoints, MLflow, and logs
+artifacts/*
+!artifacts/.gitkeep
+mlruns/
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.parquet
+*.h5
+
+# Secrets & local env
+.env
+.env.*
+*.key
+*.pem
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local third-party repo (installed separately under ~/.gemini/config/skills/unslop)
+unslop/

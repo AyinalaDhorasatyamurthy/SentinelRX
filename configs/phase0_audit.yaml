@@ -1,0 +1,47 @@
+# SentinelRX Phase 0 Data Audit & Feasibility Configuration
+project:
+  name: sentinelrx
+  scope: preclinical_cell_line
+  allowed_cancer_types:
+    - breast
+    - lung
+    - colorectal
+
+endpoints:
+  primary_candidate: AUC
+  secondary_experiment: log_IC50
+  mix_endpoints_allowed: false
+
+candidate_sources:
+  gdsc:
+    role: primary_development
+    portal: https://www.cancerrxgene.org/
+    license_check_required: true
+  depmap_ccle:
+    role: omics_features_and_comparator
+    portal: https://depmap.org/portal/
+    license_check_required: true
+  ctrpv2:
+    role: independent_external_validation
+    portal: https://portals.broadinstitute.org/ctrp.v2.1/
+    license_check_required: true
+  pubchem:
+    role: compound_identity_cross_check
+    portal: https://pubchem.ncbi.nlm.nih.gov/
+    license_check_required: false
+  reactome:
+    role: gene_to_pathway_context
+    portal: https://reactome.org/
+    license_check_required: true
+
+feasibility_thresholds:
+  min_cell_lines_per_cancer: 30
+  min_unique_drugs: 20
+  min_response_pairs: 500
+  min_external_drug_overlap: 10
+  min_auc_coverage: 0.80
+
+hardware_budget:
+  target_drive: D:\
+  max_gaussnn_ensemble_initial: 5
+  default_dtype: float32
