@@ -1,0 +1,15 @@
+# SentinelRX Phase 7 Prediction Evidence Passport (PEP) Configuration
+schema_version: "1.0.0"
+endpoint: auc
+scale: "[0.0, 1.0]"
+direction: "lower_is_more_sensitive"
+nominal_coverage: 0.90
+high_uncertainty_calibrated_std_threshold: 0.12
+ig_steps: 16
+top_k_features: 5
+top_k_pathways: 5
+
+disclaimers:
+  preclinical: "Preclinical cancer cell-line research estimate only. Must not be used to recommend patient treatment, diagnose disease, or claim clinical validity."
+  non_causal: "Model-associated features and pathways reflect statistical attribution only; attribution alone is not causal evidence."
+  prior_art: "PEP is a proposed structured evidence integration; no claim of absolute first-of-its-kind novelty is made without formal prior-art review."

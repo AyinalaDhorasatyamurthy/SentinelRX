@@ -1,0 +1,120 @@
+[
+  {
+    "sample_id": "SYN-LUAD-001",
+    "title": "Synthetic LUAD profile with EGFR exon 19 deletion and alias normalization",
+    "cancer": {
+      "cancer_type": "Non-Small Cell Lung Cancer",
+      "cancer_subtype": "Lung Adenocarcinoma",
+      "cancer_stage": "Stage IV"
+    },
+    "prescribed_drug": {
+      "drug_name": "Osimertinib",
+      "drug_identifier": "CHEMBL3353410",
+      "identifier_type": "ChEMBL"
+    },
+    "mutations": [
+      {
+        "gene_symbol": "ERBB1",
+        "raw_variant": "p.E746_A750del",
+        "dna_change": "c.2235_2249del",
+        "exon": "19",
+        "allele_frequency": 0.42
+      },
+      {
+        "gene_symbol": "p53",
+        "raw_variant": "p.R248W",
+        "allele_frequency": 0.36
+      },
+      {
+        "gene_symbol": "KRAS",
+        "raw_variant": "wild-type",
+        "status": "negative"
+      }
+    ],
+    "expression": [
+      {
+        "gene_symbol": "EGFR",
+        "value": 7.45,
+        "unit": "log2_tpm_p1"
+      },
+      {
+        "gene_symbol": "PD-L1",
+        "value": 3.10,
+        "unit": "log2_tpm_p1"
+      }
+    ],
+    "copy_number": [
+      {
+        "gene_symbol": "MET",
+        "alteration": "neutral",
+        "copy_number_value": 2.0
+      }
+    ],
+    "biomarkers": [
+      {
+        "name": "MSI",
+        "value": "MSS"
+      },
+      {
+        "name": "TMB",
+        "value": 4.2,
+        "unit": "mut/Mb"
+      }
+    ]
+  },
+  {
+    "sample_id": "SYN-NSCLC-002",
+    "title": "Incomplete synthetic profile (confirmed negatives + explicit missing expression/CNA)",
+    "cancer": {
+      "cancer_type": "Non-Small Cell Lung Cancer",
+      "cancer_subtype": "Squamous Cell Carcinoma"
+    },
+    "prescribed_drug": {
+      "drug_name": "Erlotinib"
+    },
+    "mutations": [
+      {
+        "gene_symbol": "EGFR",
+        "raw_variant": "not detected",
+        "status": "negative"
+      },
+      {
+        "gene_symbol": "ALK",
+        "raw_variant": "wild-type",
+        "status": "negative"
+      }
+    ],
+    "biomarkers": [
+      {
+        "name": "PD-L1 TPS",
+        "value": "not tested"
+      }
+    ]
+  },
+  {
+    "sample_id": "SYN-CONFLICT-003",
+    "title": "Invalid & conflicting sample (unknown gene, malformed HGVS, and conflicting BRAF calls)",
+    "cancer": {
+      "cancer_type": "Lung Adenocarcinoma"
+    },
+    "prescribed_drug": {
+      "drug_name": "Dabrafenib"
+    },
+    "mutations": [
+      {
+        "gene_symbol": "BRAF",
+        "raw_variant": "p.V600E",
+        "allele_frequency": 0.31
+      },
+      {
+        "gene_symbol": "BRAF",
+        "raw_variant": "wild-type",
+        "status": "negative"
+      },
+      {
+        "gene_symbol": "FAKEGENE999",
+        "raw_variant": "bad??variant"
+      }
+    ]
+  }
+]

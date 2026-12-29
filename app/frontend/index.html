@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelRX — Preclinical Drug-Response Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="scroll-progress" class="scroll-progress" aria-hidden="true"></div>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <div class="brand-name">SentinelRX</div>
+          <div class="brand-sub">Lung pilot · v1.1</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Workbench sections">
+        <div class="nav-label">Research</div>
+        <button class="nav-item active" data-view="benchmark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19h16M7 16V9m5 7V5m5 11v-4"/></svg>
+          <span>Model benchmark</span>
+        </button>
+        <button class="nav-item" data-view="reliability">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19L19 4M5 12a7 7 0 0 0 7 7"/></svg>
+          <span>Reliability and OOD</span>
+        </button>
+        <button class="nav-item" data-view="explainability">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 6h12M6 12h8M6 18h10"/></svg>
+          <span>Explainability</span>
+        </button>
+
+        <div class="nav-label">Assay &amp; Governance</div>
+        <button class="nav-item" data-view="passport">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5"/></svg>
+          <span>Evidence passport</span>
+        </button>
+        <button class="nav-item" data-view="security">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>
+          <span>Security and audit</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="stick-hud-box" title="Live SentinelRX operator telemetry (click canvas above to interact)">
+          <canvas id="stick-hud-canvas"></canvas>
+          <div class="stick-hud-label mono" id="stick-hud-label">System ready · M4_GaussNNEns</div>
+        </div>
+
+        <div class="status-panel">
+          <div class="status-row">
+            <span class="status-key">Audit chain</span>
+            <span class="status-val" id="sb-audit">Checking</span>
+          </div>
+          <div class="status-row">
+            <span class="status-key">Storage</span>
+            <span class="status-val mono" id="sb-db">sqlite</span>
+          </div>
+          <div class="status-row">
+            <span class="status-key">Cohort</span>
+            <span class="status-val mono">GDSC2 / CTRPv2</span>
+          </div>
+        </div>
+
+        <div class="auth-box">
+          <label class="field-label" for="api-key-input">API session key</label>
+          <div class="auth-row">
+            <input id="api-key-input" type="password" placeholder="Enter X-API-Key" autocomplete="off" />
+            <button id="connect-btn" class="btn btn-secondary">Connect</button>
+          </div>
+          <div class="auth-status" id="auth-status">Waiting for connection</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 class="page-title" id="page-title">Model benchmark</h1>
+          <p class="page-subtitle" id="page-subtitle">Five-fold leave-cell-line-out validation and untouched CTRPv2 generalization on lung cell lines</p>
+        </div>
+        <div class="scope-pill" title="SentinelRX is strictly preclinical">
+          <span class="dot"></span>
+          <span>Preclinical cell-line scope</span>
+        </div>
+      </header>
+
+      <div class="notice-bar">
+        Preclinical research prototype estimating in-vitro cancer cell-line viability AUC (0 = sensitive, 1 = resistant). Must not be used to recommend patient treatment, diagnose disease, or assert causal gene mechanisms.
+      </div>
+
+      <!-- HEADER EXPLAINER MOTION FILM -->
+      <section class="hero-film-card" id="hero-film-section" aria-label="SentinelRX architecture explainer film">
+        <div class="film-header">
+          <div>
+            <h2 class="film-title">Architecture &amp; Model Motion Reel</h2>
+            <p class="film-sub" id="film-chapter-caption">Datasets, multi-modal feature contracts, 9-model AUC prediction, Reactome explainability, and fail-closed OOD governance</p>
+          </div>
+          <div class="film-header-actions">
+            <span class="film-status-pill" id="film-status-pill"><span class="live-dot"></span><span id="film-chapter-badge">01 · Datasets</span></span>
+            <button id="film-export-btn" class="btn btn-secondary btn-sm" title="Capture a 35s WebM clip from the live canvas">Save WebM</button>
+            <button id="film-toggle-btn" class="btn btn-secondary btn-sm" aria-expanded="true">Collapse</button>
+          </div>
+        </div>
+
+        <div class="film-body" id="film-body">
+          <div class="film-stage">
+            <canvas id="hero-film-canvas"></canvas>
+          </div>
+
+          <div class="film-controls">
+            <div class="film-transport">
+              <button id="film-play-btn" class="btn btn-primary btn-sm" aria-label="Pause film">Pause</button>
+              <button id="film-restart-btn" class="btn btn-secondary btn-sm">Restart</button>
+              <span class="film-time mono" id="film-time">00:00 / 00:35</span>
+            </div>
+            <input id="film-scrubber" class="film-scrubber" type="range" min="0" max="3500" value="0" aria-label="Scrub explainer film timeline" />
+            <div class="film-chapters" role="tablist" aria-label="Film chapters">
+              <button class="film-chap active" data-chapter="0" role="tab">01 Datasets</button>
+              <button class="film-chap" data-chapter="1" role="tab">02 Encoders</button>
+              <button class="film-chap" data-chapter="2" role="tab">03 Models &amp; AUC</button>
+              <button class="film-chap" data-chapter="3" role="tab">04 Pathways</button>
+              <button class="film-chap" data-chapter="4" role="tab">05 Security &amp; PEP</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1: BENCHMARK -->
+      <section class="view active" id="view-benchmark">
+        <div class="stat-grid" id="bench-stats"></div>
+
+        <div class="split-grid">
+          <div class="card card-wide">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Biological signal vs. global error across 9 models</h2>
+                <p class="card-desc">Per-drug median Pearson correlation measures whether a model ranks sensitive vs. resistant lung cell lines within the same drug</p>
+              </div>
+            </div>
+            <div id="bench-chart" class="chart-host"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Key comparative findings</h2>
+                <p class="card-desc">Observed on 26,211 GDSC2 pairs and 987 unseen-cell shared CTRPv2 pairs</p>
+              </div>
+            </div>
+            <div class="finding-list" id="bench-findings"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Complete model portfolio</h2>
+              <p class="card-desc">Identical preprocessing, endpoint (AUC), and 5-fold grouped splits</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="models-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Input contract</th>
+                  <th class="num">OOF RMSE</th>
+                  <th class="num">OOF R²</th>
+                  <th class="num">Per-drug Pearson</th>
+                  <th class="num">Beating drug mean</th>
+                  <th class="num">Ext unseen RMSE</th>
+                  <th class="num">Ext all R²</th>
+                  <th class="num">Fit time</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Per-drug breakdown</h2>
+              <p class="card-desc">Inspect individual compound reliability instead of relying on aggregate scores</p>
+            </div>
+            <div class="toolbar">
+              <select id="pd-model-select" aria-label="Filter model"></select>
+              <input id="pd-search" type="search" placeholder="Filter drug" />
+              <button id="pd-export-btn" class="btn btn-secondary">Export CSV</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="per-drug-table">
+              <thead>
+                <tr>
+                  <th>Drug</th>
+                  <th class="num">Samples</th>
+                  <th class="num">Model RMSE</th>
+                  <th class="num">Drug-mean RMSE</th>
+                  <th class="num">R²</th>
+                  <th class="num">Pearson</th>
+                  <th>Beats baseline</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SCROLLYTELLING ARCHITECTURE WALKTHROUGH -->
+        <section class="card scrolly-section" id="scrolly-architecture" aria-label="Datasets and model prediction walkthrough">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">How SentinelRX turns multi-omics &amp; chemistry into calibrated AUC predictions</h2>
+              <p class="card-desc">Scroll through the five verified pipeline stages to trace exact dataset provenances, model inputs, and prediction outputs</p>
+            </div>
+          </div>
+
+          <div class="scrolly-grid">
+            <aside class="scrolly-rail" id="scrolly-rail">
+              <div class="rail-heading">Pipeline Stage</div>
+              <button class="rail-step active" data-step="0">
+                <span class="rail-idx mono">01</span>
+                <span>Verified Datasets &amp; Quarantine</span>
+              </button>
+              <button class="rail-step" data-step="1">
+                <span class="rail-idx mono">02</span>
+                <span>Multi-Modal Cell + Drug Inputs</span>
+              </button>
+              <button class="rail-step" data-step="2">
+                <span class="rail-idx mono">03</span>
+                <span>What the 9 Models Predict (AUC)</span>
+              </button>
+              <button class="rail-step" data-step="3">
+                <span class="rail-idx mono">04</span>
+                <span>SHAP, IG &amp; Reactome Attribution</span>
+              </button>
+              <button class="rail-step" data-step="4">
+                <span class="rail-idx mono">05</span>
+                <span>OOD Abstention &amp; Passport</span>
+              </button>
+            </aside>
+
+            <div class="scrolly-steps">
+              <article class="story-step is-active" data-step="0">
+                <div class="story-tag mono">01 · Data Provenance &amp; Quarantine</div>
+                <h3>Four public biomedical sources verified with SHA-256 manifests</h3>
+                <p>All 16 raw files are locked under cryptographic SHA-256 verification. Ambiguous compound rows, extreme z-score outliers, and missing-omics lines are routed to an isolated quarantine store before splitting.</p>
+                <div class="story-metrics">
+                  <div class="story-pill"><strong>GDSC2</strong><span>26,211 clean pairs · 138 cells · 216 drugs</span></div>
+                  <div class="story-pill"><strong>DepMap 26Q3</strong><span>19,218 RNA genes · 19,732 damaging muts</span></div>
+                  <div class="story-pill"><strong>CTRPv2 External</strong><span>46,089 pairs · 24 unseen cell lines</span></div>
+                  <div class="story-pill"><strong>Reactome + Quarantine</strong><span>157,638 links · 14,693 rows isolated</span></div>
+                </div>
+              </article>
+
+              <article class="story-step" data-step="1">
+                <div class="story-tag mono">02 · Leakage-Free Input Contracts</div>
+                <h3>Transcriptomics, damaging mutations, and canonical SMILES chemistry</h3>
+                <p>Fold transforms fit strictly inside each training fold to prevent cell-line leakage. Drugs are canonicalized via RDKit and keyed by InChIKey so compound swaps cannot slip through.</p>
+                <div class="story-metrics">
+                  <div class="story-pill"><strong>Tabular &amp; Ensemble</strong><span>Top-512 RNA + Top-128 Mut + 512-bit Morgan FP</span></div>
+                  <div class="story-pill"><strong>Graph Models (TGSA/GraphDRP)</strong><span>Molecular 2D atom-bond graphs + gene graphs</span></div>
+                  <div class="story-pill"><strong>DrugCell VNN</strong><span>64 Reactome hierarchical subsystems</span></div>
+                </div>
+              </article>
+
+              <article class="story-step" data-step="2">
+                <div class="story-tag mono">03 · Target Variable &amp; 9-Model Benchmark</div>
+                <h3>Predicting in-vitro cell-line viability AUC (0 = sensitive, 1 = resistant)</h3>
+                <p>Every model predicts continuous dose-response AUC under identical 5-fold leave-cell-line-out splits. Evaluating per-drug ranking isolates true cellular biology from constant drug-mean memorization.</p>
+                <div class="story-metrics">
+                  <div class="story-pill"><strong>M0 Baselines</strong><span>GlobalMean / PerDrugMean (OOF R² 0.5465)</span></div>
+                  <div class="story-pill"><strong>M1_LightGBM</strong><span>Lowest OOF RMSE 0.08873 · CTRPv2 RMSE 0.1078</span></div>
+                  <div class="story-pill"><strong>M4_GaussNNEns</strong><span>5-member ensemble · +0.1841 per-drug Pearson</span></div>
+                </div>
+              </article>
+
+              <article class="story-step" data-step="3">
+                <div class="story-tag mono">04 · Non-Causal Biological Attribution</div>
+                <h3>Separating response drivers from model uncertainty drivers</h3>
+                <p>TreeSHAP (M1_LightGBM), Integrated Gradients (M4_GaussNNEns), and native DrugCell pathway weights identify genes and Reactome pathways associated with response predictions without asserting biological causality.</p>
+                <div class="story-metrics">
+                  <div class="story-pill"><strong>Response Attribution</strong><span>Gene-level drivers mapped via NCBI Entrez IDs</span></div>
+                  <div class="story-pill"><strong>Uncertainty Attribution</strong><span>Pinpoints features driving ensemble disagreement</span></div>
+                </div>
+              </article>
+
+              <article class="story-step" data-step="4">
+                <div class="story-tag mono">05 · Fail-Closed Clinical-Boundary Governance</div>
+                <h3>Calibrated intervals, dual OOD gates, and tamper-evident audit trails</h3>
+                <p>Before issuing any Prediction Evidence Passport, Security Shield verifies data/model hashes, checks InChIKey identity, and flags out-of-distribution cell lines or novel scaffolds (abstaining when outside validated domain).</p>
+                <div class="story-metrics">
+                  <div class="story-pill"><strong>Coverage &amp; Error Drop</strong><span>89.6% calibrated 90% coverage · 97.9% top-10% MSE drop</span></div>
+                  <div class="story-pill"><strong>OOD Gate</strong><span>78.4% CTRPv2 unseen scaffolds flagged</span></div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- VIEW 2: RELIABILITY -->
+      <section class="view" id="view-reliability">
+        <div class="stat-grid" id="rel-stats"></div>
+
+        <div class="split-grid">
+          <div class="card card-wide">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Interval calibration (M4_GaussNNEns, 5 members)</h2>
+                <p class="card-desc">Inner-validation residual scaling brings 90% empirical coverage to 89.6% in-domain (RMSCE 0.02665)</p>
+              </div>
+            </div>
+            <div id="cal-chart" class="chart-host"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Controlled OOD and domain shift</h2>
+                <p class="card-desc">Why separate PCA + Tanimoto OOD checks pair with ensemble uncertainty</p>
+              </div>
+            </div>
+            <div id="ood-metrics" class="kv-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: EXPLAINABILITY -->
+      <section class="view" id="view-explainability">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Attribution stability across folds and ensemble members</h2>
+              <p class="card-desc" id="exp-caveat">Model-associated feature and pathway attribution only; not causal biological evidence</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="stab-table">
+              <thead>
+                <tr>
+                  <th>Model and scope</th>
+                  <th class="num">Runs</th>
+                  <th class="num">Top-K</th>
+                  <th class="num">Spearman mean</th>
+                  <th class="num">Top-K Jaccard</th>
+                  <th>Stability tier</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="split-grid">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Reactome pathways (LightGBM TreeSHAP)</h2>
+                <p class="card-desc">Aggregated from gene-level SHAP values via NCBI Entrez IDs</p>
+              </div>
+            </div>
+            <div id="lgb-pathways" class="ranked-bars"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Native Reactome subsystems (DrugCell VNN)</h2>
+                <p class="card-desc">Directly attributed across 64 pathway subsystems (mutation-only contract)</p>
+              </div>
+            </div>
+            <div id="dc-pathways" class="ranked-bars"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Separate response vs. uncertainty attribution</h2>
+              <p class="card-desc" id="case-study-sub">Integrated Gradients on ACH-000729 (NCI-H1693) + ABT737</p>
+            </div>
+          </div>
+          <div class="two-col" id="case-study-cols"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: PASSPORT -->
+      <section class="view" id="view-passport">
+        <div class="split-grid">
+          <div class="card card-wide">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Generate Prediction Evidence Passport</h2>
+                <p class="card-desc">Evaluates security manifests, compound identity, OOD domain fit, and calibrated uncertainty</p>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="cell-search">Cell line (search by ID, common name, or subtype)</label>
+                <input id="cell-search" type="search" placeholder="Search HCC-827, LUAD, ACH-000012" />
+                <select id="cell-select" size="5" aria-label="Cell line selector"></select>
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="drug-search">Compound (search by name, ID, or target)</label>
+                <input id="drug-search" type="search" placeholder="Search Erlotinib, EGFR, ABT737" />
+                <select id="drug-select" size="5" aria-label="Compound selector"></select>
+              </div>
+            </div>
+
+            <div class="specimen-strip" id="specimen-strip"></div>
+
+            <div class="field" style="margin-top: 16px;">
+              <label class="field-label" for="smiles-input">Submitted canonical SMILES (edit to test Security Shield or novel OOD scaffold)</label>
+              <input id="smiles-input" type="text" class="mono" />
+            </div>
+
+            <div class="action-row">
+              <button id="run-pep-btn" class="btn btn-primary">Generate passport</button>
+              <button id="test-swap-btn" class="btn btn-secondary">Simulate compound swap</button>
+              <button id="test-ood-btn" class="btn btn-secondary">Simulate novel scaffold</button>
+              <label class="checkbox-inline">
+                <input id="allow-novel-chk" type="checkbox" checked />
+                <span>Allow unregistered novel IDs (checked by OOD)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Recent persisted passports</h2>
+                <p class="card-desc">Stored in relational DB (SQLite / PostgreSQL)</p>
+              </div>
+            </div>
+            <div id="pep-history-list" class="history-list"></div>
+          </div>
+        </div>
+
+        <div class="card" id="pep-result-card" style="display: none;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="pep-result-title">Passport</h2>
+              <p class="card-desc" id="pep-result-meta"></p>
+            </div>
+            <div class="toolbar">
+              <button id="export-pep-json" class="btn btn-secondary">Export JSON</button>
+              <button id="export-pep-md" class="btn btn-secondary">Export Markdown</button>
+            </div>
+          </div>
+          <div id="pep-result-body"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SECURITY & AUDIT -->
+      <section class="view" id="view-security">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Security Shield integrity verification</h2>
+              <p class="card-desc">Cryptographic SHA-256 verification and isolated quarantine counts</p>
+            </div>
+            <button id="verify-full-btn" class="btn btn-primary">Verify all checksums (incl. 1.67 GB raw)</button>
+          </div>
+          <div class="stat-grid" id="sec-stats"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Tamper-evident audit trail</h2>
+              <p class="card-desc">Append-only SHA-256 hash-chained security events</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="audit-table">
+              <thead>
+                <tr>
+                  <th>Timestamp (UTC)</th>
+                  <th>Actor / Role</th>
+                  <th>Action</th>
+                  <th>Object</th>
+                  <th>Outcome</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

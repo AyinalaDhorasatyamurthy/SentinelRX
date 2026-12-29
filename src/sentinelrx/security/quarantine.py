@@ -64,7 +64,9 @@ def screen_response_records(
             reasons[idx].append("UNVERIFIED_COMPOUND_IDENTITY")
 
     # Exact duplicate rows or conflicting replicate labels for (cell_line_id, drug_id)
-    dup_mask = work.duplicated(subset=[cell_col, drug_col, auc_col], keep="first")
+    work["_auc_dedup"] = auc_vals.round(6)
+    dup_mask = work.duplicated(subset=[cell_col, drug_col, "_auc_dedup"], keep="first")
+    work.drop(columns=["_auc_dedup"], inplace=True)
     for idx in np.where(dup_mask)[0]:
         reasons[idx].append("EXACT_DUPLICATE_RECORD")
 

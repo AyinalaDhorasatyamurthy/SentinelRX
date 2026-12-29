@@ -16,6 +16,7 @@ data/processed/*
 !data/processed/.gitkeep
 data/quarantine/*
 !data/quarantine/.gitkeep
+data/app_db/
 
 # Artifacts, checkpoints, MLflow, and logs
 artifacts/*
