@@ -7,6 +7,8 @@ const state = {
   cells: [],
   compounds: [],
   lastPassport: null,
+  concordanceSamples: [],
+  lastConcordance: null,
 };
 
 const VIEW_META = {
@@ -25,6 +27,10 @@ const VIEW_META = {
   passport: [
     "Evidence passport",
     "Inspectable cell-line x compound assessment with fail-closed security and OOD abstention",
+  ],
+  concordance: [
+    "Drug concordance",
+    "Prescribed-drug molecular evidence, Reactome pathways, and experimental-to-patient gap analysis",
   ],
   security: [
     "Security and audit",
@@ -75,8 +81,11 @@ function setupRevealObserver() {
   targets.forEach((el, idx) => {
     el.classList.add("reveal-block");
     el.style.setProperty("--reveal-delay", `${Math.min(idx % 5, 4) * 45}ms`);
-    if (prefersReduced) {
+    const rect = el.getBoundingClientRect();
+    if (prefersReduced || (rect.height > 0 && rect.top < window.innerHeight + 80)) {
       el.classList.add("is-visible");
+      el.querySelectorAll(".chart-host").forEach((ch) => ch.classList.add("is-drawn"));
+      el.querySelectorAll("[data-count-target]").forEach((numEl) => animateCountOnce(numEl));
     }
   });
 
@@ -100,10 +109,14 @@ function setupRevealObserver() {
         revealObserver.unobserve(entry.target);
       });
     },
-    { threshold: 0.12, rootMargin: "0px 0px -24px 0px" }
+    { threshold: 0.01, rootMargin: "0px 0px 80px 0px" }
   );
 
-  targets.forEach((el) => revealObserver.observe(el));
+  targets.forEach((el) => {
+    if (!el.classList.contains("is-visible")) {
+      revealObserver.observe(el);
+    }
+  });
 }
 
 function animateCountOnce(el) {
@@ -245,6 +258,7 @@ function setActiveView(viewId) {
     reliability: { pose: "balance", label: "Checking OOD & 90% coverage", chapter: 4, color: "#38bdf8" },
     explainability: { pose: "inspect", label: "Tracing SHAP & Reactome", chapter: 3, color: "#14b8a6" },
     passport: { pose: "shield", label: "Ready to score cell × drug", chapter: 4, color: "#14b8a6" },
+    concordance: { pose: "balance", label: "Comparing drug & molecular evidence", chapter: 3, color: "#14b8a6" },
     security: { pose: "shield", label: "Inspecting SHA-256 & audit log", chapter: 4, color: "#22c55e" },
   };
   const rx = viewReactions[viewId];
@@ -1796,8 +1810,198 @@ async function loadAllData() {
   renderReliabilityView();
   renderExplainabilityView();
   populateCatalogControls();
-  await Promise.all([refreshHistory(), refreshSecurityView(false)]);
+  await Promise.all([refreshHistory(), refreshConcordanceSamples(), refreshConcordanceHistory(), refreshSecurityView(false)]);
   setupRevealObserver();
+}
+
+function formatSampleTextReport(sample) {
+  const lines = [];
+  if (sample.mutations?.length) {
+    lines.push("Mutations:");
+    sample.mutations.forEach((m) => {
+      const af = m.allele_frequency != null ? ` (VAF=${m.allele_frequency})` : "";
+      const st = m.status === "negative" && !m.raw_variant ? "wild-type" : (m.raw_variant || "");
+      lines.push(`- ${m.gene_symbol} ${st}${af}`.trim());
+    });
+  }
+  if (sample.expression?.length) {
+    lines.push("Expression:");
+    sample.expression.forEach((e) => {
+      lines.push(`- ${e.gene_symbol}: ${e.value} ${e.unit || ""}`.trim());
+    });
+  }
+  if (sample.copy_number?.length) {
+    lines.push("Copy Number:");
+    sample.copy_number.forEach((c) => {
+      const cn = c.copy_number_value != null ? ` (CN=${c.copy_number_value})` : "";
+      lines.push(`- ${c.gene_symbol} ${c.alteration}${cn}`);
+    });
+  }
+  if (sample.biomarkers?.length) {
+    lines.push("Biomarkers:");
+    sample.biomarkers.forEach((b) => {
+      lines.push(`- ${b.name}: ${b.value}`);
+    });
+  }
+  return lines.join("\n");
+}
+
+async function refreshConcordanceSamples() {
+  try {
+    const res = await apiFetch("/v1/concordance/module-a/samples");
+    state.concordanceSamples = res.samples || [];
+  } catch {
+    state.concordanceSamples = [];
+  }
+  const host = document.getElementById("conc-preset-row");
+  if (!host) return;
+  host.innerHTML = state.concordanceSamples
+    .map((s, idx) => `<button class="btn btn-secondary btn-sm conc-preset-btn" data-sidx="${idx}">${esc(s.sample_id)} · ${esc(s.prescribed_drug?.drug_name || "")}</button>`)
+    .join("");
+  host.querySelectorAll(".conc-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const s = state.concordanceSamples[Number(btn.dataset.sidx)];
+      if (!s) return;
+      document.getElementById("conc-sample-id").value = s.sample_id || "";
+      document.getElementById("conc-drug-name").value = s.prescribed_drug?.drug_name || "";
+      document.getElementById("conc-cancer-type").value = s.cancer?.cancer_type || "";
+      document.getElementById("conc-cancer-subtype").value = s.cancer?.cancer_subtype || "";
+      document.getElementById("conc-cancer-stage").value = s.cancer?.cancer_stage || "";
+      document.getElementById("conc-report-text").value = formatSampleTextReport(s);
+    });
+  });
+}
+
+function renderConcordanceReport(rep) {
+  state.lastConcordance = rep;
+  const card = document.getElementById("conc-result-card");
+  if (!card) return;
+  card.style.display = "block";
+
+  const conc = rep.concordance_summary;
+  const drug = rep.specified_prescribed_drug;
+  const de = rep.drug_target_evidence;
+  const pw = rep.relevant_biological_pathways;
+  const exp = rep.experimental_sentinelrx_findings;
+  const st = conc.evidence_sufficiency_status;
+  const cls = st === "conflicting_evidence_identified" || st === "insufficient_for_concordance"
+    ? "err"
+    : st === "partial_support_with_gaps"
+      ? "warn"
+      : "ok";
+
+  document.getElementById("conc-result-title").textContent =
+    `Concordance Report ${rep.run_id} — ${drug.prescribed_drug_name}`;
+  document.getElementById("conc-result-meta").textContent =
+    `${rep.available_molecular_findings.sample_id} · ${rep.submitted_cancer_information.cancer_type || "Unspecified cancer"} · ${rep.generated_at_utc}`;
+
+  const renderItems = (items, emptyMsg) =>
+    items && items.length
+      ? items
+          .map(
+            (x) =>
+              `<div class="finding-item"><div class="finding-title">[${esc(x.source_module)}] ${esc(x.title)}</div><div class="finding-body">${esc(x.detail)}</div></div>`
+          )
+          .join("")
+      : `<div class="card-desc">${esc(emptyMsg)}</div>`;
+
+  const gdsc = exp.gdsc2_evidence;
+  const ctrp = exp.ctrpv2_independent_validation;
+  const rp = exp.representative_prediction;
+
+  document.getElementById("conc-result-body").innerHTML = `
+    <div class="pep-banner ${cls}">
+      <strong>${esc(st.replaceAll("_", " "))}</strong> — ${esc(conc.sufficiency_explanation)}
+    </div>
+
+    <div class="two-col">
+      <div class="status-panel">
+        <div class="finding-title" style="margin-bottom:8px">Supporting evidence (${rep.supporting_evidence.length})</div>
+        ${renderItems(rep.supporting_evidence, "No supporting evidence identified")}
+      </div>
+      <div class="status-panel">
+        <div class="finding-title" style="margin-bottom:8px">Conflicting evidence (${rep.conflicting_evidence.length})</div>
+        ${renderItems(rep.conflicting_evidence, "No conflicting evidence detected")}
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-top:16px">
+      <div class="status-panel">
+        <div class="finding-title" style="margin-bottom:8px">Missing information (${rep.missing_information.length})</div>
+        ${renderItems(rep.missing_information, "No missing items recorded")}
+      </div>
+      <div class="status-panel">
+        <div class="finding-title" style="margin-bottom:8px">Translational limitations &amp; uncertainty (${rep.translational_limitations.length})</div>
+        ${renderItems(rep.translational_limitations, "None recorded")}
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-top:16px">
+      <div class="status-panel">
+        <div class="finding-title">Drug targets &amp; Reactome pathways (non-causal)</div>
+        <div class="kv-row"><span>Chemical status</span><span class="mono">${esc(drug.chemical_identity_status)}</span></div>
+        <div class="kv-row"><span>Targets</span><span class="mono">${esc((de.targets || []).map((t) => t.gene_symbol).join(", ") || "None resolved")}</span></div>
+        <div class="kv-row"><span>Mechanism pathways</span><span class="mono">${esc((pw.mechanism_associated_pathways || []).slice(0, 3).map((p) => p.pathway_name).join("; ") || "None")}</span></div>
+        <div class="kv-row"><span>Bypass pathways</span><span class="mono">${esc((pw.potential_resistance_pathways || []).slice(0, 3).map((p) => p.pathway_name).join("; ") || "None")}</span></div>
+      </div>
+
+      <div class="status-panel">
+        <div class="finding-title">Experimental SentinelRX (Preclinical Only)</div>
+        <div class="kv-row"><span>GDSC2 Lung cohort</span><span class="mono">${gdsc.found ? `${gdsc.n_unique_cell_lines} lines · median AUC ${gdsc.auc_median}` : "Absent"}</span></div>
+        <div class="kv-row"><span>Independent CTRPv2</span><span class="mono">${ctrp.found ? `${ctrp.n_unique_cell_lines} lines · median AUC ${ctrp.auc_median}` : "No shared overlap"}</span></div>
+        <div class="kv-row"><span>Preclinical cell run</span><span class="mono">${rp ? `${rp.cell_line_name}: AUC ${fmtVal(rp.predicted_auc)} (OOD=${rp.is_ood})` : "Not executed"}</span></div>
+        <div class="kv-row"><span>Citations logged</span><span class="mono">${rep.evidence_sources_and_references.length} dated reference(s)</span></div>
+      </div>
+    </div>
+
+    <p class="card-desc" style="margin-top:14px">${esc(rep.prominent_notice)}</p>
+  `;
+}
+
+async function refreshConcordanceHistory() {
+  const host = document.getElementById("conc-history-list");
+  if (!host) return;
+  try {
+    const hist = await apiFetch("/v1/concordance/runs?limit=20");
+    if (!hist.records.length) {
+      host.innerHTML = `<div class="card-desc">No concordance runs persisted yet</div>`;
+      return;
+    }
+    host.innerHTML = hist.records
+      .map((r) => {
+        const cls = r.evidence_status === "conflicting_evidence_identified" || r.evidence_status === "insufficient_for_concordance"
+          ? "badge-err"
+          : "badge-warn";
+        return `
+          <button class="history-item" data-runid="${esc(r.run_id)}">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong class="mono">${esc(r.run_id)}</strong>
+              <span class="badge ${cls}">${esc(r.prescribed_drug)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${esc(r.cancer_type)} · +${r.n_supporting} / !${r.n_conflicting} / ?${r.n_missing}</div>
+          </button>
+        `;
+      })
+      .join("");
+    host.querySelectorAll(".history-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const full = await apiFetch(`/v1/concordance/runs/${encodeURIComponent(btn.dataset.runid)}`);
+        renderConcordanceReport(full);
+        const st = full.concordance_summary?.evidence_sufficiency_status || "";
+        const dname = full.specified_prescribed_drug?.prescribed_drug_name || "";
+        triggerSystemEvent({
+          kind: st === "conflicting_evidence_identified" ? "blocked" : "predict",
+          pose: st === "conflicting_evidence_identified" ? "block" : "inspect",
+          label: `${full.run_id} · ${dname}`,
+          detail: st.replaceAll("_", " "),
+          color: st === "conflicting_evidence_identified" ? "#ef4444" : "#14b8a6",
+          durationMs: 3200,
+        });
+      });
+    });
+  } catch {
+    host.innerHTML = `<div class="card-desc">Connect with valid API key to view history</div>`;
+  }
 }
 
 async function init() {
@@ -1967,6 +2171,83 @@ async function init() {
     });
     refreshSecurityView(true);
   });
+
+  const runConcBtn = document.getElementById("run-conc-btn");
+  if (runConcBtn) {
+    runConcBtn.addEventListener("click", async () => {
+      const sampleId = document.getElementById("conc-sample-id").value.trim() || "SYN-CUSTOM-01";
+      const drugName = document.getElementById("conc-drug-name").value.trim();
+      const cType = document.getElementById("conc-cancer-type").value.trim();
+      const cSub = document.getElementById("conc-cancer-subtype").value.trim();
+      const cStage = document.getElementById("conc-cancer-stage").value.trim();
+      const repText = document.getElementById("conc-report-text").value;
+      const runLive = document.getElementById("conc-live-pred-chk").checked;
+
+      triggerSystemEvent({
+        kind: "select",
+        pose: "inspect",
+        label: `Concordance: ${sampleId} × ${drugName || "?"}`,
+        detail: "Running Modules A→F concordance pipeline",
+        color: "#38bdf8",
+        chapter: 3,
+        durationMs: 3200,
+      });
+
+      const rep = await apiFetch("/v1/concordance/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          drug_name: drugName || undefined,
+          text_report: repText || undefined,
+          run_live_prediction: runLive,
+          profile: {
+            sample_id: sampleId,
+            cancer_type: cType || null,
+            cancer_subtype: cSub || null,
+            cancer_stage: cStage || null,
+            drug_name: drugName || "",
+          },
+        }),
+      });
+      renderConcordanceReport(rep);
+      const status = rep.concordance_summary.evidence_sufficiency_status;
+      triggerSystemEvent({
+        kind: status === "conflicting_evidence_identified" ? "blocked" : status === "insufficient_for_concordance" ? "abstain" : "predict",
+        pose: status === "conflicting_evidence_identified" ? "block" : "celebrate",
+        label: `${rep.run_id} · ${drugName}`,
+        detail: status.replaceAll("_", " "),
+        color: status === "conflicting_evidence_identified" ? "#ef4444" : status === "insufficient_for_concordance" ? "#f59e0b" : "#22c55e",
+        chapter: 4,
+        durationMs: 4200,
+      });
+      await Promise.all([refreshConcordanceHistory(), refreshSecurityView(false)]);
+    });
+  }
+
+  const expConcJson = document.getElementById("export-conc-json");
+  if (expConcJson) {
+    expConcJson.addEventListener("click", () => {
+      if (!state.lastConcordance) return;
+      const blob = new Blob([JSON.stringify(state.lastConcordance, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${state.lastConcordance.run_id}.json`;
+      a.click();
+    });
+  }
+
+  const expConcMd = document.getElementById("export-conc-md");
+  if (expConcMd) {
+    expConcMd.addEventListener("click", async () => {
+      if (!state.lastConcordance) return;
+      const md = await apiFetch(`/v1/concordance/runs/${encodeURIComponent(state.lastConcordance.run_id)}?format=markdown`);
+      const blob = new Blob([md], { type: "text/markdown" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${state.lastConcordance.run_id}.md`;
+      a.click();
+    });
+  }
 }
 
 init();

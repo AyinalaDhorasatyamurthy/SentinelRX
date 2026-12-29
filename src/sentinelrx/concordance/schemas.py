@@ -227,3 +227,115 @@ class PathwayMechanismAnalysis(BaseModel):
     other_patient_context_pathways: list[PathwayGeneEntry] = Field(default_factory=list)
     causation_and_activation_caveat: str
     warnings: list[str] = Field(default_factory=list)
+
+
+class ExperimentalDatasetSummary(BaseModel):
+    """Summary statistics from an experimental cell-line screening dataset."""
+
+    dataset_name: str  # "GDSC2_Lung" | "CTRPv2_Lung_External"
+    found: bool
+    n_cell_line_pairs: int = 0
+    n_unique_cell_lines: int = 0
+    n_unseen_cell_lines: int | None = None
+    auc_mean: float | None = None
+    auc_median: float | None = None
+    auc_min: float | None = None
+    auc_max: float | None = None
+    top_sensitive_cell_lines: list[dict[str, Any]] = Field(default_factory=list)
+    top_resistant_cell_lines: list[dict[str, Any]] = Field(default_factory=list)
+    model_cv_metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class RepresentativeCellPrediction(BaseModel):
+    """Live read-only prediction from trained M4_GaussNNEns on a representative cell line."""
+
+    cell_line_id: str
+    cell_line_name: str
+    drug_id: str
+    passport_id: str
+    abstained: bool
+    action: str
+    predicted_auc: float | None = None
+    aleatoric_std: float | None = None
+    epistemic_std: float | None = None
+    interval_90_low: float | None = None
+    interval_90_high: float | None = None
+    is_ood: bool
+    cell_ood_distance: float | None = None
+    drug_max_tanimoto: float | None = None
+    abstention_reasons: list[str] = Field(default_factory=list)
+
+
+class FeatureCompatibilityReport(BaseModel):
+    """Checks compatibility & OOD gaps between submitted profile and SentinelRX feature space."""
+
+    direct_patient_scoring_compatible: bool = False
+    submitted_expression_genes: int = 0
+    submitted_mutation_genes: int = 0
+    sentinelrx_required_rna_genes: int = 512
+    sentinelrx_required_mut_genes: int = 128
+    overlap_with_model_rna_features: int = 0
+    overlap_with_model_mut_features: int = 0
+    ood_and_compatibility_flags: list[str] = Field(default_factory=list)
+
+
+class ExperimentalEvidenceResult(BaseModel):
+    """Module D integration of SentinelRX trained models & independent validation datasets."""
+
+    schema_version: str = "module_d_v1.0"
+    drug_name: str
+    matched_gdsc_drug_id: str | None = None
+    gdsc2_evidence: ExperimentalDatasetSummary
+    ctrpv2_independent_validation: ExperimentalDatasetSummary
+    representative_prediction: RepresentativeCellPrediction | None = None
+    feature_compatibility: FeatureCompatibilityReport
+    auc_interpretation: str
+    translational_boundary_statement: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ConcordanceItem(BaseModel):
+    """Single categorized finding from Module E multi-source comparison."""
+
+    category: str  # "supporting" | "conflicting" | "missing" | "translational_gap" | "data_quality" | "uncertainty"
+    source_module: str  # "Module A" | "Module B" | "Module C" | "Module D" | "Cross-Module"
+    title: str
+    detail: str
+    evidence_tier: str | None = None
+
+
+class ConcordanceAnalysisResult(BaseModel):
+    """Module E central evidence concordance and translational gap output."""
+
+    schema_version: str = "module_e_v1.0"
+    evidence_sufficiency_status: str  # "insufficient_for_concordance" | "conflicting_evidence_identified" | "partial_support_with_gaps" | "mechanistic_and_experimental_concordance"
+    sufficiency_explanation: str
+    supporting_evidence: list[ConcordanceItem] = Field(default_factory=list)
+    conflicting_evidence: list[ConcordanceItem] = Field(default_factory=list)
+    missing_evidence: list[ConcordanceItem] = Field(default_factory=list)
+    translational_gaps: list[ConcordanceItem] = Field(default_factory=list)
+    data_quality_limitations: list[ConcordanceItem] = Field(default_factory=list)
+    uncertainty_assessment: list[ConcordanceItem] = Field(default_factory=list)
+    non_prescriptive_disclaimer: str = RESEARCH_BOUNDARY_NOTICE
+
+
+class ConcordanceResearchReport(BaseModel):
+    """Module F complete 11-section Drug Evidence Concordance & Translational Gap report."""
+
+    schema_version: str = "module_f_v1.0"
+    run_id: str
+    generated_at_utc: str
+    prominent_notice: str
+    prediction_scope_label: str = "Experimental / Preclinical Cell-Line Research Only"
+    submitted_cancer_information: CancerContext
+    specified_prescribed_drug: dict[str, Any]
+    available_molecular_findings: dict[str, Any]
+    drug_target_evidence: DrugMechanismEvidence
+    relevant_biological_pathways: PathwayMechanismAnalysis
+    experimental_sentinelrx_findings: ExperimentalEvidenceResult
+    concordance_summary: ConcordanceAnalysisResult
+    supporting_evidence: list[ConcordanceItem] = Field(default_factory=list)
+    conflicting_evidence: list[ConcordanceItem] = Field(default_factory=list)
+    missing_information: list[ConcordanceItem] = Field(default_factory=list)
+    translational_limitations: list[ConcordanceItem] = Field(default_factory=list)
+    evidence_sources_and_references: list[EvidenceCitation] = Field(default_factory=list)

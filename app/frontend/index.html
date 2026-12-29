@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body>
   <div id="scroll-progress" class="scroll-progress" aria-hidden="true"></div>
@@ -40,6 +40,10 @@
         <button class="nav-item" data-view="passport">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5"/></svg>
           <span>Evidence passport</span>
+        </button>
+        <button class="nav-item" data-view="concordance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12l2 2 4-4M7 4h10a2 2 0 0 1 2 2v14l-5-3-5 3V6a2 2 0 0 1 2-2z"/></svg>
+          <span>Drug concordance</span>
         </button>
         <button class="nav-item" data-view="security">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>
@@ -463,7 +467,93 @@
         </div>
       </section>
 
-      <!-- VIEW 5: SECURITY & AUDIT -->
+      <!-- VIEW 5: PRESCRIBED DRUG CONCORDANCE -->
+      <section class="view" id="view-concordance">
+        <div class="notice-bar">
+          <strong>Research &amp; Informational Notice:</strong> This report is intended for research and informational purposes. It does not establish individual patient drug efficacy, replace clinical interpretation, or provide treatment recommendations. Treatment decisions remain with the treating oncology team.
+        </div>
+
+        <div class="split-grid">
+          <div class="card card-wide">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Drug Evidence Concordance &amp; Translational Gap Analysis</h2>
+                <p class="card-desc">Compare a reported molecular profile and clinician-prescribed drug against mechanism, Reactome, and preclinical SentinelRX findings</p>
+              </div>
+            </div>
+
+            <div class="action-row" style="margin-top:0;margin-bottom:14px" id="conc-preset-row"></div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="conc-sample-id">Sample ID</label>
+                <input id="conc-sample-id" type="text" value="SYN-LUAD-001" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="conc-drug-name">Already-prescribed drug (by oncologist)</label>
+                <input id="conc-drug-name" type="text" value="Osimertinib" placeholder="Osimertinib, Erlotinib, Gefitinib, ABT737" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="conc-cancer-type">Cancer type</label>
+                <input id="conc-cancer-type" type="text" value="Non-Small Cell Lung Cancer" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="conc-cancer-subtype">Cancer subtype &amp; stage (optional)</label>
+                <div class="auth-row">
+                  <input id="conc-cancer-subtype" type="text" value="Lung Adenocarcinoma" placeholder="Subtype" />
+                  <input id="conc-cancer-stage" type="text" value="Stage IV" placeholder="Stage" style="max-width:110px" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top: 14px;">
+              <label class="field-label" for="conc-report-text">Molecular profile &amp; source report notes (structured lines or leave empty for missing-data check)</label>
+              <textarea id="conc-report-text" rows="5" class="mono">Mutations:
+- ERBB1 p.E746_A750del (VAF=0.42)
+- p53 p.R248W (VAF=0.36)
+- KRAS wild-type
+Copy Number:
+- MET neutral (CN=2.0)
+Biomarkers:
+- MSI: MSS</textarea>
+            </div>
+
+            <div class="action-row">
+              <button id="run-conc-btn" class="btn btn-primary">Analyze evidence concordance</button>
+              <label class="checkbox-inline">
+                <input id="conc-live-pred-chk" type="checkbox" checked />
+                <span>Include read-only M4_GaussNNEns preclinical reference run</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Recent concordance runs</h2>
+                <p class="card-desc">Persisted in isolated concordance_runs DB table</p>
+              </div>
+            </div>
+            <div id="conc-history-list" class="history-list"></div>
+          </div>
+        </div>
+
+        <div class="card" id="conc-result-card" style="display: none;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="conc-result-title">Concordance Report</h2>
+              <p class="card-desc" id="conc-result-meta"></p>
+            </div>
+            <div class="toolbar">
+              <button id="export-conc-json" class="btn btn-secondary">Export JSON</button>
+              <button id="export-conc-md" class="btn btn-secondary">Export Markdown</button>
+            </div>
+          </div>
+          <div id="conc-result-body"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: SECURITY & AUDIT -->
       <section class="view" id="view-security">
         <div class="card">
           <div class="card-head">
@@ -502,6 +592,6 @@
       </section>
     </main>
   </div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

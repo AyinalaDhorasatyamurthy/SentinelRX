@@ -358,3 +358,50 @@ class SentinelDatabase:
         with self.SessionLocal() as session:
             row = session.get(PassportRecord, passport_id)
             return json.loads(row.passport_json) if row is not None else None
+
+    def save_concordance_run(self, report_dict: dict[str, Any], *, actor: str) -> None:
+        cancer = report_dict.get("submitted_cancer_information") or {}
+        drug = report_dict.get("specified_prescribed_drug") or {}
+        conc = report_dict.get("concordance_summary") or {}
+        with self.SessionLocal() as session:
+            rec = ConcordanceRun(
+                run_id=str(report_dict["run_id"]),
+                created_at_utc=str(report_dict.get("generated_at_utc") or datetime.now(timezone.utc).isoformat()),
+                actor=actor,
+                cancer_type=str(cancer.get("cancer_type") or "Unspecified")[:128],
+                prescribed_drug=str(drug.get("prescribed_drug_name") or "Unspecified")[:128],
+                evidence_status=str(conc.get("evidence_sufficiency_status") or "unknown")[:64],
+                n_supporting=len(report_dict.get("supporting_evidence") or []),
+                n_conflicting=len(report_dict.get("conflicting_evidence") or []),
+                n_missing=len(report_dict.get("missing_information") or []),
+                report_json=json.dumps(report_dict),
+            )
+            session.merge(rec)
+            session.commit()
+
+    def list_concordance_runs(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self.SessionLocal() as session:
+            rows = session.scalars(
+                select(ConcordanceRun)
+                .order_by(ConcordanceRun.created_at_utc.desc())
+                .limit(limit)
+            ).all()
+            return [
+                {
+                    "run_id": r.run_id,
+                    "created_at_utc": r.created_at_utc,
+                    "actor": r.actor,
+                    "cancer_type": r.cancer_type,
+                    "prescribed_drug": r.prescribed_drug,
+                    "evidence_status": r.evidence_status,
+                    "n_supporting": r.n_supporting,
+                    "n_conflicting": r.n_conflicting,
+                    "n_missing": r.n_missing,
+                }
+                for r in rows
+            ]
+
+    def get_concordance_run(self, run_id: str) -> dict[str, Any] | None:
+        with self.SessionLocal() as session:
+            row = session.get(ConcordanceRun, run_id)
+            return json.loads(row.report_json) if row is not None else None

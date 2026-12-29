@@ -536,10 +536,11 @@ class MolecularProfileExtractor:
         vcf_text: str | None = None,
         expression_csv_text: str | None = None,
         text_report: str | None = None,
+        extra_bundles: list[RawExtractionBundle] | None = None,
         sample_id: str | None = None,
     ) -> ValidatedMolecularProfile:
         """Convenience wrapper combining structured JSON with MAF/VCF/CSV/text reports."""
-        bundles: list[RawExtractionBundle] = []
+        bundles: list[RawExtractionBundle] = list(extra_bundles or [])
         if maf_text and maf_text.strip():
             bundles.append(parse_maf_text(maf_text, sample_id=sample_id))
         if vcf_text and vcf_text.strip():

@@ -78,7 +78,8 @@ def _load_local_drug_catalog(root_str: str) -> list[_CatalogDrugRecord]:
         for _, r in sc_df.iterrows():
             dname = str(r["DRUG_NAME"]).strip()
             did = f"GDSC2:{int(r['DRUG_ID'])}"
-            reg_hit = reg_by_id.get(did.upper()) or reg_by_name.get(dname.lower())
+            reg_hit = reg_by_id.get(did.upper())
+            fallback_hit = reg_by_name.get(dname.lower())
             records.append(
                 _CatalogDrugRecord(
                     source="GDSC2 screened_compounds_rel_8.4.csv",
@@ -88,8 +89,8 @@ def _load_local_drug_catalog(root_str: str) -> list[_CatalogDrugRecord]:
                     targets=_split_tokens(r.get("TARGET")),
                     target_pathway=str(r["TARGET_PATHWAY"]).strip() if pd.notna(r.get("TARGET_PATHWAY")) else None,
                     mechanism=str(r["TARGET_PATHWAY"]).strip() if pd.notna(r.get("TARGET_PATHWAY")) else None,
-                    smiles=reg_hit["canonical_smiles"] if reg_hit else None,
-                    inchikey=reg_hit["inchikey"] if reg_hit else None,
+                    smiles=(reg_hit or fallback_hit or {}).get("canonical_smiles"),
+                    inchikey=(reg_hit or fallback_hit or {}).get("inchikey"),
                     chembl_id=None,
                     pubchem_cid=None,
                     in_verified_registry=reg_hit is not None,
@@ -232,7 +233,10 @@ class DrugEvidenceAnalyzer:
         cat_ik = next((r.inchikey for r in matched_records if r.inchikey), None)
         chembl_id = next((r.chembl_id for r in matched_records if r.chembl_id), None)
         pubchem_cid = next((r.pubchem_cid for r in matched_records if r.pubchem_cid), None)
-        gdsc_id = next((r.drug_id for r in matched_records if r.drug_id and r.drug_id.startswith("GDSC2:")), None)
+        gdsc_id = next(
+            (r.drug_id for r in matched_records if r.in_verified_registry and r.drug_id and r.drug_id.startswith("GDSC2:")),
+            next((r.drug_id for r in matched_records if r.drug_id and r.drug_id.startswith("GDSC2:")), None),
+        )
 
         chem_status = "verified_in_registry" if in_reg else "catalog_only"
         if ambiguous and not name_hits:

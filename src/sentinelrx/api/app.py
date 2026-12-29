@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -21,10 +22,14 @@ from sentinelrx.api.security import (
     guard_text_input,
     load_api_keys,
 )
+from sentinelrx.concordance.concordance_engine import EvidenceConcordanceAnalyzer
 from sentinelrx.concordance.drug_evidence import DrugEvidenceAnalyzer
+from sentinelrx.concordance.experimental import ExperimentalEvidenceIntegrator
 from sentinelrx.concordance.extractor import MolecularProfileExtractor
 from sentinelrx.concordance.hgnc import get_hgnc_resolver
 from sentinelrx.concordance.pathway_analysis import ReactomePathwayAnalyzer
+from sentinelrx.concordance.pdf_extractor import PDFExtractionError, parse_pdf_report
+from sentinelrx.concordance.report_builder import ConcordanceReportBuilder, render_concordance_markdown
 from sentinelrx.passport.builder import PassportEngine
 from sentinelrx.passport.schema import render_passport_markdown
 from sentinelrx.security.audit_log import AuditTrail
@@ -85,6 +90,33 @@ class ModuleCPathwaysRequest(BaseModel):
     drug_name: str | None = Field(default=None, max_length=128)
     drug_identifier: str | None = Field(default=None, max_length=128)
     top_k: int = Field(default=12, ge=1, le=50)
+
+
+class ModuleDExperimentalRequest(BaseModel):
+    """Stage 4 Module D request retrieving GDSC2, CTRPv2, and read-only M4 predictions."""
+
+    drug_name: str = Field(..., min_length=1, max_length=128)
+    drug_identifier: str | None = Field(default=None, max_length=128)
+    submitted_smiles: str | None = Field(default=None, max_length=512)
+    representative_cell_line_id: str | None = Field(default=None, max_length=32)
+    profile: dict[str, Any] | None = None
+    run_live_prediction: bool = True
+
+
+class ModuleEConcordanceRequest(BaseModel):
+    """Stage 4 Module E end-to-end A->B->C->D->E evidence concordance request."""
+
+    profile: dict[str, Any]
+    drug_name: str | None = Field(default=None, max_length=128)
+    drug_identifier: str | None = Field(default=None, max_length=128)
+    submitted_smiles: str | None = Field(default=None, max_length=512)
+    representative_cell_line_id: str | None = Field(default=None, max_length=32)
+    maf_text: str | None = Field(default=None, max_length=200000)
+    vcf_text: str | None = Field(default=None, max_length=200000)
+    expression_csv_text: str | None = Field(default=None, max_length=200000)
+    text_report: str | None = Field(default=None, max_length=200000)
+    pdf_base64: str | None = Field(default=None, max_length=2000000)
+    run_live_prediction: bool = True
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -504,6 +536,189 @@ def create_app(
             outcome="ALLOWED",
         )
         return pw.model_dump(mode="json")
+
+    @app.post("/v1/concordance/module-d/experimental")
+    def analyze_module_d_experimental(
+        payload: ModuleDExperimentalRequest,
+        request: Request,
+        x_api_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _auth_and_permit(request, x_api_key, "predict:read", payload.drug_name)
+        extractor = MolecularProfileExtractor(root=ws_root)
+        prof = extractor.validate_structured(payload.profile) if payload.profile else None
+        drug_ev = DrugEvidenceAnalyzer(root=ws_root).analyze_drug(
+            drug_name=payload.drug_name,
+            drug_identifier=payload.drug_identifier,
+            submitted_smiles=payload.submitted_smiles,
+            profile=prof,
+        )
+        exp_res = ExperimentalEvidenceIntegrator(root=ws_root).integrate(
+            drug_evidence=drug_ev,
+            profile=prof,
+            representative_cell_line_id=payload.representative_cell_line_id,
+            actor=principal.actor,
+            role=principal.role,
+            run_live_prediction=payload.run_live_prediction,
+        )
+        audit.record(
+            actor=principal.actor,
+            role=principal.role,
+            action="concordance:module_d_experimental",
+            object_id=exp_res.drug_name,
+            object_version="module_d_v1.0",
+            reason=f"Integrated GDSC2={exp_res.gdsc2_evidence.found} CTRPv2={exp_res.ctrpv2_independent_validation.found}",
+            outcome="ALLOWED",
+        )
+        return exp_res.model_dump(mode="json")
+
+    def _run_full_concordance_pipeline(
+        payload: ModuleEConcordanceRequest,
+        principal: AuthenticatedPrincipal,
+    ) -> dict[str, Any]:
+        extractor = MolecularProfileExtractor(root=ws_root)
+        extra_bundles = []
+        if payload.pdf_base64 and payload.pdf_base64.strip():
+            try:
+                raw_bytes = base64.b64decode(payload.pdf_base64.strip(), validate=True)
+                _, pdf_bundle = parse_pdf_report(raw_bytes, source_id="uploaded_report.pdf")
+                extra_bundles.append(pdf_bundle)
+            except (ValueError, PDFExtractionError) as exc:
+                raise HTTPException(status_code=422, detail=f"PDF extraction failed: {exc}") from exc
+
+        prof = extractor.extract_from_documents(
+            payload=payload.profile,
+            maf_text=payload.maf_text,
+            vcf_text=payload.vcf_text,
+            expression_csv_text=payload.expression_csv_text,
+            text_report=payload.text_report,
+            extra_bundles=extra_bundles,
+        )
+
+        dname = payload.drug_name or prof.prescribed_drug.drug_name
+        did = payload.drug_identifier or prof.prescribed_drug.drug_identifier
+        drug_ev = DrugEvidenceAnalyzer(root=ws_root).analyze_drug(
+            drug_name=dname,
+            drug_identifier=did,
+            submitted_smiles=payload.submitted_smiles,
+            profile=prof,
+        )
+        pw = ReactomePathwayAnalyzer(root=ws_root).analyze_pathways(
+            profile=prof,
+            drug_evidence=drug_ev,
+        )
+        exp_res = ExperimentalEvidenceIntegrator(root=ws_root).integrate(
+            drug_evidence=drug_ev,
+            profile=prof,
+            representative_cell_line_id=payload.representative_cell_line_id,
+            actor=principal.actor,
+            role=principal.role,
+            run_live_prediction=payload.run_live_prediction,
+        )
+        conc = EvidenceConcordanceAnalyzer().analyze(
+            profile=prof,
+            drug_evidence=drug_ev,
+            pathway_analysis=pw,
+            experimental=exp_res,
+        )
+        report = ConcordanceReportBuilder().build(
+            profile=prof,
+            drug_evidence=drug_ev,
+            pathway_analysis=pw,
+            experimental=exp_res,
+            concordance=conc,
+        )
+        return {
+            "profile": prof,
+            "drug_ev": drug_ev,
+            "pw": pw,
+            "exp_res": exp_res,
+            "conc": conc,
+            "report": report,
+        }
+
+    @app.post("/v1/concordance/module-e/concordance")
+    def analyze_module_e_concordance(
+        payload: ModuleEConcordanceRequest,
+        request: Request,
+        x_api_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _auth_and_permit(
+            request,
+            x_api_key,
+            "predict:read",
+            payload.drug_name or str(payload.profile.get("sample_id") or "concordance_e"),
+        )
+        out = _run_full_concordance_pipeline(payload, principal)
+        audit.record(
+            actor=principal.actor,
+            role=principal.role,
+            action="concordance:module_e_analyze",
+            object_id=out["profile"].profile_id,
+            object_version="module_e_v1.0",
+            reason=f"Concordance status={out['conc'].evidence_sufficiency_status}",
+            outcome="ALLOWED",
+        )
+        return {
+            "module_a_profile": out["profile"].model_dump(mode="json"),
+            "module_b_drug_evidence": out["drug_ev"].model_dump(mode="json"),
+            "module_c_pathways": out["pw"].model_dump(mode="json"),
+            "module_d_experimental": out["exp_res"].model_dump(mode="json"),
+            "module_e_concordance": out["conc"].model_dump(mode="json"),
+        }
+
+    @app.post("/v1/concordance/runs")
+    def create_concordance_run(
+        payload: ModuleEConcordanceRequest,
+        request: Request,
+        format: str = Query(default="json", pattern="^(json|markdown)$"),
+        x_api_key: str | None = Header(default=None),
+    ) -> Any:
+        principal = _auth_and_permit(
+            request,
+            x_api_key,
+            "predict:read",
+            payload.drug_name or str(payload.profile.get("sample_id") or "concordance_run"),
+        )
+        out = _run_full_concordance_pipeline(payload, principal)
+        report_dict = out["report"].model_dump(mode="json")
+        db.save_concordance_run(report_dict, actor=principal.actor)
+        audit.record(
+            actor=principal.actor,
+            role=principal.role,
+            action="concordance:report_generate",
+            object_id=report_dict["run_id"],
+            object_version="module_f_v1.0",
+            reason=f"Generated & persisted concordance report status={out['conc'].evidence_sufficiency_status}",
+            outcome="ALLOWED",
+        )
+        if format == "markdown":
+            return PlainTextResponse(render_concordance_markdown(report_dict), media_type="text/markdown")
+        return report_dict
+
+    @app.get("/v1/concordance/runs")
+    def list_concordance_history(
+        request: Request,
+        limit: int = Query(default=30, ge=1, le=200),
+        x_api_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _auth_and_permit(request, x_api_key, "passport:read", "concordance_history")
+        return {"records": db.list_concordance_runs(limit=limit)}
+
+    @app.get("/v1/concordance/runs/{run_id}")
+    def get_concordance_run_detail(
+        run_id: str,
+        request: Request,
+        format: str = Query(default="json", pattern="^(json|markdown)$"),
+        x_api_key: str | None = Header(default=None),
+    ) -> Any:
+        _auth_and_permit(request, x_api_key, "passport:read", run_id)
+        clean_id = guard_text_input(run_id, "run_id")
+        rep = db.get_concordance_run(clean_id)
+        if rep is None:
+            raise HTTPException(status_code=404, detail=f"Concordance run '{clean_id}' not found.")
+        if format == "markdown":
+            return PlainTextResponse(render_concordance_markdown(rep), media_type="text/markdown")
+        return rep
 
     return app
 
