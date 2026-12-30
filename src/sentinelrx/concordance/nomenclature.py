@@ -55,12 +55,12 @@ _AA = rf"(?:{_AA3}|{_AA1})"
 
 _HGVS_P_RE = re.compile(
     rf"^(?:p\.)?("
-    rf"{_AA}\d+(?:_{_AA}\d+)?(?:delins{_AA}+|del|ins{_AA}+|dup|fs(?:\*\d+)?|{_AA})"
+    rf"{_AA}\d+(?:_{_AA}\d+)?(?:delins{_AA}+|del|ins{_AA}+|dup|fs(?:\*\d+)?|ext(?:\*\d+|\?)?|{_AA}|=)"
     rf"|{_AA}\d+{_AA}"
-    rf"|\?)$"
+    rf"|=|\?)$"
 )
 _HGVS_C_RE = re.compile(
-    r"^c\.\d+(?:[+-]\d+)?(?:_\d+(?:[+-]\d+)?)?(?:[ACGT]+>[ACGT]+|del(?:[ACGT]+|\d+)?|ins[ACGT]+|dup[ACGT]*|delins[ACGT]+)$",
+    r"^c\.[*+-]?\d+(?:[+-]\d+)?(?:_[*+-]?\d+(?:[+-]\d+)?)?(?:[ACGT]+>[ACGT]+|del(?:[ACGT]+|\d+)?|ins[ACGT]+|dup[ACGT]*|delins[ACGT]+|inv[ACGT]*)$",
     re.IGNORECASE,
 )
 _EXON_ALT_RE = re.compile(r"^exon\s*\d+(?:-\d+)?\s*(?:del(?:etion)?|ins(?:ertion)?|skipping|mut(?:ation)?)$", re.IGNORECASE)
@@ -77,6 +77,15 @@ _VALID_MAF_CLASSES = {
     "nonstop_mutation",
     "translation_start_site",
     "silent",
+    "5'flank",
+    "3'flank",
+    "5'utr",
+    "3'utr",
+    "intron",
+    "igr",
+    "rna",
+    "lincrna",
+    "targeted_region",
     "snv",
     "indel",
     "fusion",

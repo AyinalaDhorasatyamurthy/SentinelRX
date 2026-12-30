@@ -54,7 +54,33 @@ def parse_maf_text(
     reader = csv.DictReader(io.StringIO("\n".join(lines)), delimiter=delim)
     for row_idx, raw_row in enumerate(reader, start=2):
         row = {str(k).strip().lower(): _clean_cell(v) for k, v in raw_row.items() if k is not None}
-        gene = row.get("hugo_symbol") or row.get("gene") or row.get("gene_symbol") or ""
+        gene = (
+            row.get("hugo_symbol")
+            or row.get("gene")
+            or row.get("gene_symbol")
+            or row.get("gene symbol")
+            or row.get("symbol")
+            or ""
+        )
+        raw_var_col = (
+            row.get("hgvsp_short")
+            or row.get("protein_change")
+            or row.get("hgvsp")
+            or row.get("hgvsc")
+            or row.get("dna_change")
+            or row.get("variant")
+            or row.get("mutation")
+            or row.get("alteration")
+        )
+        if not gene and (row.get("variants") or row.get("molecular_profile") or row.get("name")):
+            blob = (row.get("variants") or row.get("molecular_profile") or row.get("name") or "").strip()
+            parts = blob.split(None, 1)
+            if parts:
+                gene = parts[0]
+                if len(parts) > 1 and not raw_var_col:
+                    raw_var_col = parts[1]
+        if not gene and not raw_var_col:
+            continue
         bar = row.get("tumor_sample_barcode") or row.get("sample_id") or sample_id or "SAMPLE_UNSPECIFIED"
         if not bundle.sample_id and bar != "SAMPLE_UNSPECIFIED":
             bundle.sample_id = bar
@@ -81,7 +107,7 @@ def parse_maf_text(
                 "gene_symbol": gene,
                 "protein_change": row.get("hgvsp_short") or row.get("protein_change") or row.get("hgvsp"),
                 "dna_change": row.get("hgvsc") or row.get("dna_change"),
-                "raw_variant": row.get("hgvsp_short") or row.get("protein_change") or row.get("hgvsc") or row.get("variant"),
+                "raw_variant": raw_var_col,
                 "variant_classification": row.get("variant_classification") or row.get("variant_type"),
                 "chromosome": row.get("chromosome") or row.get("chrom"),
                 "position": pos_val,
@@ -207,11 +233,15 @@ def parse_expression_csv_text(
             raw_val = (
                 row.get("value")
                 if row.get("value") is not None
+                else row.get("expression_value")
+                if row.get("expression_value") is not None
                 else row.get("expression")
                 if row.get("expression") is not None
                 else row.get("log2_tpm_p1")
                 if row.get("log2_tpm_p1") is not None
                 else row.get("tpm")
+                if row.get("tpm") is not None
+                else row.get("z_score")
             )
             unit = row.get("unit") or default_unit
             smp = row.get("sample_id") or bundle.sample_id or "EXPR_SAMPLE"

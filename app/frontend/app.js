@@ -9,6 +9,14 @@ const state = {
   lastPassport: null,
   concordanceSamples: [],
   lastConcordance: null,
+  lastPatientProfile: null,
+  validationSuite: null,
+  filmMolecule: null,
+  ptMode: "text",
+  concMode: "text",
+  ptPdfBase64: null,
+  concPdfBase64: null,
+  molCache: new Map(),
 };
 
 const VIEW_META = {
@@ -24,17 +32,21 @@ const VIEW_META = {
     "Explainability",
     "Model-associated molecular features, Reactome pathways, and cross-run stability",
   ],
+  patient: [
+    "Patient profile · Module A",
+    "Standardized patient/sample molecular schemas, HGNC resolution, variant preservation, and missing-vs-negative audit",
+  ],
   passport: [
     "Evidence passport",
-    "Inspectable cell-line x compound assessment with fail-closed security and OOD abstention",
+    "Inspectable cell-line × 3D compound assessment with fail-closed security and OOD abstention",
   ],
   concordance: [
     "Drug concordance",
-    "Prescribed-drug molecular evidence, Reactome pathways, and experimental-to-patient gap analysis",
+    "Prescribed-drug molecular evidence, Reactome pathways, 3D compound structure, and experimental-to-patient gap analysis",
   ],
   security: [
     "Security and audit",
-    "Cryptographic manifest verification, quarantined data isolation, and hash-chained audit trail",
+    "Cryptographic manifest verification, verified unit test suites, and hash-chained audit trail",
   ],
 };
 
@@ -257,7 +269,8 @@ function setActiveView(viewId) {
     benchmark: { pose: "point", label: "Reviewing 9-model benchmark", chapter: 2, color: "#14b8a6" },
     reliability: { pose: "balance", label: "Checking OOD & 90% coverage", chapter: 4, color: "#38bdf8" },
     explainability: { pose: "inspect", label: "Tracing SHAP & Reactome", chapter: 3, color: "#14b8a6" },
-    passport: { pose: "shield", label: "Ready to score cell × drug", chapter: 4, color: "#14b8a6" },
+    patient: { pose: "inspect", label: "Validating Patient Schema (Module A)", chapter: 1, color: "#38bdf8" },
+    passport: { pose: "shield", label: "Ready to score cell × 3D compound", chapter: 4, color: "#14b8a6" },
     concordance: { pose: "balance", label: "Comparing drug & molecular evidence", chapter: 3, color: "#14b8a6" },
     security: { pose: "shield", label: "Inspecting SHA-256 & audit log", chapter: 4, color: "#22c55e" },
   };
@@ -599,6 +612,374 @@ function initMiniStickHud() {
   requestAnimationFrame(renderMini);
 }
 
+/* ---------- Live RDKit 3D Conformer Renderer & Interactive Animators ---------- */
+const ELEMENT_PALETTE = {
+  C: { core: "#64748b", hi: "#94a3b8", text: "#e2e8f0", r: 4.6, showLabel: false },
+  N: { core: "#0284c7", hi: "#7dd3fc", text: "#f0f9ff", r: 6.4, showLabel: true },
+  O: { core: "#dc2626", hi: "#fca5a5", text: "#fef2f2", r: 6.4, showLabel: true },
+  S: { core: "#ca8a04", hi: "#fde047", text: "#fefce8", r: 7.4, showLabel: true },
+  F: { core: "#16a34a", hi: "#86efac", text: "#f0fdf4", r: 6.0, showLabel: true },
+  Cl: { core: "#0d9488", hi: "#5eead4", text: "#f0fdfa", r: 7.2, showLabel: true },
+  Br: { core: "#9a3412", hi: "#fdba74", text: "#fff7ed", r: 7.8, showLabel: true },
+  P: { core: "#ea580c", hi: "#fdba74", text: "#fff7ed", r: 7.2, showLabel: true },
+};
+
+async function fetchMolecule3D({ smiles = null, drugName = null }) {
+  const cleanSmi = smiles ? String(smiles).trim() : "";
+  const cleanName = drugName ? String(drugName).trim() : "";
+  const cacheKey = cleanSmi ? `smi:${cleanSmi}` : `name:${cleanName.toLowerCase()}`;
+  if (!cleanSmi && !cleanName) return { valid: false, error: "Empty compound query." };
+  if (state.molCache.has(cacheKey)) return state.molCache.get(cacheKey);
+  try {
+    const qs = cleanSmi
+      ? `smiles=${encodeURIComponent(cleanSmi)}`
+      : `drug_name=${encodeURIComponent(cleanName)}`;
+    const data = await apiFetch(`/v1/chemistry/molecule?${qs}`);
+    state.molCache.set(cacheKey, data);
+    return data;
+  } catch (err) {
+    return { valid: false, error: err.message };
+  }
+}
+
+function projectAndDraw3DMolecule(ctx, mol, opts = {}) {
+  const {
+    cx,
+    cy,
+    radius,
+    rotY = 0,
+    rotX = 0.42,
+    nowSec = 0,
+    showHud = true,
+  } = opts;
+
+  if (!mol || !mol.valid || !mol.atoms || !mol.atoms.length) return;
+
+  const cosY = Math.cos(rotY);
+  const sinY = Math.sin(rotY);
+  const cosX = Math.cos(rotX);
+  const sinX = Math.sin(rotX);
+  const focal = 3.2;
+
+  const proj = mol.atoms.map((a) => {
+    const ax = a.x || 0;
+    const ay = a.y || 0;
+    const az = a.z || 0;
+    // Rotate around Y then X
+    const x1 = ax * cosY + az * sinY;
+    const z1 = -ax * sinY + az * cosY;
+    const y2 = ay * cosX - z1 * sinX;
+    const z2 = ay * sinX + z1 * cosX;
+    const depth = Math.max(0.45, focal / (focal - z2 * 0.95));
+    return {
+      ...a,
+      sx: cx + x1 * radius * depth,
+      sy: cy + y2 * radius * depth,
+      pz: z2,
+      scale: depth,
+    };
+  });
+
+  // Subtle spatial orbit ellipses behind molecule
+  ctx.save();
+  ctx.strokeStyle = "rgba(94, 234, 212, 0.08)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, radius * 1.12, radius * 0.36, 0.14, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Sort bonds back-to-front by midpoint rotated z
+  const sortedBonds = (mol.bonds || [])
+    .map((b, idx) => {
+      const p1 = proj[b.begin];
+      const p2 = proj[b.end];
+      if (!p1 || !p2) return null;
+      return { ...b, idx, p1, p2, midZ: 0.5 * (p1.pz + p2.pz) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.midZ - b.midZ);
+
+  sortedBonds.forEach((b) => {
+    const { p1, p2, midZ, order, aromatic, idx } = b;
+    const depthAlpha = Math.max(0.28, Math.min(0.95, 0.62 + midZ * 0.32));
+    const dx = p2.sx - p1.sx;
+    const dy = p2.sy - p1.sy;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const lw = (2.1 + Math.max(0, midZ) * 0.9);
+
+    ctx.lineCap = "round";
+    if (order >= 2 && !aromatic) {
+      const off = order >= 3 ? 2.8 : 2.2;
+      ctx.strokeStyle = `rgba(148, 163, 184, ${depthAlpha.toFixed(2)})`;
+      ctx.lineWidth = Math.max(1.4, lw * 0.72);
+      ctx.beginPath();
+      ctx.moveTo(p1.sx + nx * off, p1.sy + ny * off);
+      ctx.lineTo(p2.sx + nx * off, p2.sy + ny * off);
+      ctx.moveTo(p1.sx - nx * off, p1.sy - ny * off);
+      ctx.lineTo(p2.sx - nx * off, p2.sy - ny * off);
+      ctx.stroke();
+      if (order >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = aromatic
+        ? `rgba(45, 212, 191, ${(depthAlpha * 0.88).toFixed(2)})`
+        : `rgba(148, 163, 184, ${depthAlpha.toFixed(2)})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.stroke();
+
+      if (aromatic) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = `rgba(94, 234, 212, ${(depthAlpha * 0.55).toFixed(2)})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(p1.sx + nx * 2.2, p1.sy + ny * 2.2);
+        ctx.lineTo(p2.sx + nx * 2.2, p2.sy + ny * 2.2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Animated traveling pharmacophore electron pulse along selected bonds
+    if (idx % 3 === 0 || aromatic) {
+      const pulseT = (nowSec * 0.65 + idx * 0.19) % 1;
+      const px = p1.sx + dx * pulseT;
+      const py = p1.sy + dy * pulseT;
+      ctx.fillStyle = aromatic
+        ? `rgba(94, 234, 212, ${(0.55 * depthAlpha).toFixed(2)})`
+        : `rgba(56, 189, 248, ${(0.45 * depthAlpha).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.65 * Math.min(p1.scale, 1.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // Sort atoms back-to-front by z-depth for authentic 3D occlusion
+  const sortedAtoms = [...proj].sort((a, b) => a.pz - b.pz);
+  const sparseCarbonLabels = proj.length <= 10;
+
+  sortedAtoms.forEach((a) => {
+    const pal = ELEMENT_PALETTE[a.symbol] || { core: "#8b5cf6", hi: "#ddd6fe", text: "#faf5ff", r: 6.2, showLabel: true };
+    const r = pal.r * Math.min(1.38, Math.max(0.68, a.scale * 0.92));
+    const depthFade = Math.max(0.45, Math.min(1, 0.72 + a.pz * 0.28));
+
+    ctx.globalAlpha = depthFade;
+    const grad = ctx.createRadialGradient(a.sx - r * 0.35, a.sy - r * 0.35, r * 0.12, a.sx, a.sy, r);
+    grad.addColorStop(0, pal.hi);
+    grad.addColorStop(0.55, pal.core);
+    grad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(a.sx, a.sy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (pal.showLabel || sparseCarbonLabels) {
+      ctx.font = `600 ${Math.max(8, Math.round(r * 1.15))}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = pal.text;
+      ctx.fillText(a.symbol, a.sx, a.sy + 0.5);
+    }
+  });
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+
+  if (showHud) {
+    const yawDeg = Math.round(((rotY * 180) / Math.PI) % 360);
+    const pitchDeg = Math.round(((rotX * 180) / Math.PI) % 360);
+    ctx.fillStyle = "rgba(148, 163, 184, 0.72)";
+    ctx.font = '400 10px "IBM Plex Mono", monospace';
+    ctx.fillText(
+      `${mol.is_3d ? "ETKDGv3 3D" : "2D"} · yaw ${yawDeg}° · pitch ${pitchDeg}° · drag to rotate`,
+      12,
+      ctx.canvas.height / (window.devicePixelRatio || 1) - 10
+    );
+  }
+  ctx.restore();
+}
+
+class Molecule3DAnimator {
+  constructor({ canvasId, metaId, titleId, badgeId, spinBtnId, resetBtnId }) {
+    this.canvas = document.getElementById(canvasId);
+    this.metaEl = document.getElementById(metaId);
+    this.titleEl = document.getElementById(titleId);
+    this.badgeEl = document.getElementById(badgeId);
+    this.spinBtn = document.getElementById(spinBtnId);
+    this.resetBtn = document.getElementById(resetBtnId);
+
+    this.mol = null;
+    this.error = null;
+    this.spinning = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.rotY = 0.55;
+    this.rotX = 0.42;
+    this.velY = 0;
+    this.velX = 0;
+    this.dragging = false;
+    this.lastX = 0;
+    this.lastY = 0;
+    this.lastTs = performance.now();
+    this.reqToken = 0;
+
+    if (this.canvas) {
+      this._bindEvents();
+      requestAnimationFrame((ts) => this._loop(ts));
+    }
+  }
+
+  _bindEvents() {
+    this.canvas.addEventListener("pointerdown", (e) => {
+      this.dragging = true;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.velX = 0;
+      this.velY = 0;
+      this.canvas.setPointerCapture?.(e.pointerId);
+    });
+    this.canvas.addEventListener("pointermove", (e) => {
+      if (!this.dragging) return;
+      const dx = e.clientX - this.lastX;
+      const dy = e.clientY - this.lastY;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.rotY += dx * 0.012;
+      this.rotX = Math.max(-1.45, Math.min(1.45, this.rotX + dy * 0.012));
+      this.velY = dx * 0.012;
+      this.velX = dy * 0.012;
+    });
+    const endDrag = () => {
+      this.dragging = false;
+    };
+    this.canvas.addEventListener("pointerup", endDrag);
+    this.canvas.addEventListener("pointercancel", endDrag);
+
+    if (this.spinBtn) {
+      this.spinBtn.addEventListener("click", () => {
+        this.spinning = !this.spinning;
+        this.spinBtn.textContent = this.spinning ? "Pause 3D Spin" : "Resume 3D Spin";
+      });
+    }
+    if (this.resetBtn) {
+      this.resetBtn.addEventListener("click", () => {
+        this.rotY = 0.55;
+        this.rotX = 0.42;
+        this.velY = 0;
+        this.velX = 0;
+      });
+    }
+  }
+
+  async load({ smiles = null, drugName = null, label = null }) {
+    if (!this.canvas) return;
+    const token = ++this.reqToken;
+    if (this.titleEl && label) this.titleEl.textContent = label;
+    if (this.badgeEl) {
+      this.badgeEl.className = "badge badge-neutral";
+      this.badgeEl.textContent = "Computing 3D…";
+    }
+    const data = await fetchMolecule3D({ smiles, drugName });
+    if (token !== this.reqToken) return;
+    if (data && data.valid) {
+      this.mol = data;
+      this.error = null;
+      if (this.titleEl) {
+        this.titleEl.textContent = label || data.drug_name || data.canonical_smiles;
+      }
+      if (this.badgeEl) {
+        this.badgeEl.className = "badge badge-info";
+        this.badgeEl.textContent = data.is_3d ? "RDKit 3D Conformer" : "RDKit 2D Fallback";
+      }
+      if (this.metaEl) {
+        this.metaEl.innerHTML = `
+          <div class="mol-kv"><span>Formula</span><strong>${esc(data.formula)}</strong></div>
+          <div class="mol-kv"><span>Mol Weight</span><strong>${esc(data.molecular_weight)} Da</strong></div>
+          <div class="mol-kv"><span>Rings</span><strong>${esc(data.ring_count)}</strong></div>
+          <div class="mol-kv"><span>Heavy Atoms</span><strong>${esc(data.heavy_atom_count)}</strong></div>
+        `;
+      }
+    } else {
+      this.mol = null;
+      this.error = (data && data.error) || "Invalid SMILES / compound";
+      if (this.badgeEl) {
+        this.badgeEl.className = "badge badge-err";
+        this.badgeEl.textContent = "Structure Rejected";
+      }
+      if (this.metaEl) {
+        this.metaEl.innerHTML = `<div class="mol-kv" style="grid-column:span 4"><span>Verification</span><strong style="color:#fca5a5">${esc(this.error)}</strong></div>`;
+      }
+    }
+  }
+
+  _loop(now) {
+    const dt = Math.max(0, Math.min(0.1, (now - this.lastTs) / 1000));
+    this.lastTs = now;
+
+    if (!this.dragging) {
+      if (this.spinning) {
+        this.rotY += dt * 0.58;
+        this.rotX = 0.36 + Math.sin(now * 0.00055) * 0.16;
+      } else if (Math.abs(this.velY) > 1e-4 || Math.abs(this.velX) > 1e-4) {
+        this.rotY += this.velY;
+        this.rotX = Math.max(-1.45, Math.min(1.45, this.rotX + this.velX));
+        this.velY *= 0.92;
+        this.velX *= 0.92;
+      }
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const targetW = Math.round(rect.width * dpr);
+      const targetH = Math.round(rect.height * dpr);
+      if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
+      const ctx = this.canvas.getContext("2d");
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = rect.width;
+      const h = rect.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (this.mol) {
+        projectAndDraw3DMolecule(ctx, this.mol, {
+          cx: w * 0.5,
+          cy: h * 0.48,
+          radius: Math.min(w, h) * 0.34,
+          rotY: this.rotY,
+          rotX: this.rotX,
+          nowSec: now / 1000,
+          showHud: true,
+        });
+      } else {
+        ctx.fillStyle = this.error ? "#fca5a5" : "#94a3b8";
+        ctx.font = '400 12px "IBM Plex Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(this.error || "Waiting for compound SMILES…", w * 0.5, h * 0.52);
+        ctx.textAlign = "start";
+      }
+      ctx.restore();
+    }
+
+    requestAnimationFrame((ts) => this._loop(ts));
+  }
+}
+
+const moleculeStages = {
+  passport: null,
+  concordance: null,
+};
+
 /* ---------- Header Architecture Explainer Motion Film ---------- */
 const FILM_DURATION_SEC = 35.0;
 const FILM_CHAPTERS = [
@@ -795,40 +1176,55 @@ function initArchitectureFilm() {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 2. Drug SMILES & Morgan Fingerprint
+    // 2. Drug 3D RDKit Conformer & Morgan Fingerprint
     const c2x = 28 + colW + 20;
     drawPill(c2x, topY, colW, boxH, "rgba(30, 41, 59, 0.86)", "rgba(148, 163, 184, 0.22)", 10);
     ctx.fillStyle = "#14b8a6";
     ctx.font = '500 12px "IBM Plex Mono", monospace';
-    ctx.fillText("DRUG: ABT737 · MORGAN 512b", c2x + 14, topY + 24);
+    ctx.fillText(
+      `DRUG: ${(state.filmMolecule && state.filmMolecule.drug_name) || "Osimertinib"} · 3D + 512b`,
+      c2x + 14,
+      topY + 24
+    );
     ctx.fillStyle = "#cbd5e1";
     ctx.font = '400 11px "IBM Plex Mono", monospace';
-    ctx.fillText("Canonical SMILES + InChIKey", c2x + 14, topY + 42);
+    ctx.fillText("RDKit ETKDGv3 3D + InChIKey", c2x + 14, topY + 42);
 
-    // Hexagonal molecular ring + bit strip
     const cx = c2x + colW * 0.5;
-    const cy = topY + boxH * 0.54;
-    const r = 28;
-    const rot = nowSec * 0.45;
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const ang = rot + (k * Math.PI) / 3;
-      const px = cx + Math.cos(ang) * r;
-      const py = cy + Math.sin(ang) * r;
-      if (k === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    const cy = topY + boxH * 0.52;
+    if (state.filmMolecule && state.filmMolecule.valid) {
+      projectAndDraw3DMolecule(ctx, state.filmMolecule, {
+        cx,
+        cy,
+        radius: Math.min(colW * 0.28, boxH * 0.27),
+        rotY: nowSec * 0.72,
+        rotX: 0.38 + Math.sin(nowSec * 0.6) * 0.16,
+        nowSec,
+        showHud: false,
+      });
+    } else {
+      const r = 28;
+      const rot = nowSec * 0.45;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ang = rot + (k * Math.PI) / 3;
+        const px = cx + Math.cos(ang) * r;
+        const py = cy + Math.sin(ang) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = "#14b8a6";
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
-    ctx.closePath();
-    ctx.strokeStyle = "#14b8a6";
-    ctx.lineWidth = 2;
-    ctx.stroke();
 
     const bits = 24;
     const bw = (colW - 28) / bits;
     for (let b = 0; b < bits; b++) {
       const on = ((b * 7 + Math.floor(nowSec * 2)) % 5) < 2;
       ctx.fillStyle = on ? "#14b8a6" : "rgba(148, 163, 184, 0.2)";
-      ctx.fillRect(c2x + 14 + b * bw, topY + boxH - 28, bw - 2, 10);
+      ctx.fillRect(c2x + 14 + b * bw, topY + boxH - 24, bw - 2, 9);
     }
 
     // 3. Biological priors & Fusion
@@ -1641,6 +2037,13 @@ function updateSpecimenStrip() {
     </div>
   `;
   if (cell && drug) {
+    if (moleculeStages.passport) {
+      moleculeStages.passport.load({
+        smiles: drug.canonical_smiles,
+        drugName: drug.drug_name,
+        label: `${drug.drug_name} (${drug.drug_id})`,
+      });
+    }
     triggerSystemEvent({
       kind: "select",
       pose: "inspect",
@@ -1810,8 +2213,445 @@ async function loadAllData() {
   renderReliabilityView();
   renderExplainabilityView();
   populateCatalogControls();
-  await Promise.all([refreshHistory(), refreshConcordanceSamples(), refreshConcordanceHistory(), refreshSecurityView(false)]);
+  fetchMolecule3D({ drugName: "Osimertinib" }).then((m) => {
+    if (m && m.valid) state.filmMolecule = m;
+  });
+  if (moleculeStages.concordance) {
+    const cdn = document.getElementById("conc-drug-name")?.value.trim() || "Osimertinib";
+    moleculeStages.concordance.load({ drugName: cdn, label: `${cdn} · Prescribed Compound` });
+  }
+  await Promise.all([
+    refreshHistory(),
+    refreshConcordanceSamples(),
+    refreshConcordanceHistory(),
+    refreshSecurityView(false),
+    refreshValidationSuite(),
+    runHgncLookup("ERBB1"),
+  ]);
   setupRevealObserver();
+}
+
+/* ---------- Validation Suite Inventory + Patient Profile · Module A ---------- */
+async function refreshValidationSuite() {
+  try {
+    state.validationSuite = await apiFetch("/v1/validation/suite");
+  } catch {
+    state.validationSuite = null;
+  }
+  const suite = state.validationSuite;
+  const targets = ["mod-a-test-suite", "sec-test-suite"];
+  targets.forEach((id) => {
+    const host = document.getElementById(id);
+    if (!host) return;
+    if (!suite || !suite.files) {
+      host.innerHTML = `<div class="card-desc">Connect with API key to inspect test suite inventory</div>`;
+      return;
+    }
+    const header = `
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+        <span class="badge badge-ok">${suite.total_files} test modules verified</span>
+        <span class="badge badge-info">${suite.total_test_functions} automated test cases (AST indexed)</span>
+      </div>
+    `;
+    const rows = suite.files
+      .map(
+        (f) => `
+        <details class="status-panel" style="margin-bottom:8px" ${f.file.includes("stage2") ? "open" : ""}>
+          <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <span><strong class="mono">${esc(f.file)}</strong> — <span style="color:var(--text-secondary)">${esc(f.summary)}</span></span>
+            <span class="badge badge-ok">${esc(f.count)} tests</span>
+          </summary>
+          <div class="pill-list" style="margin-top:10px">
+            ${f.test_cases.map((tc) => `<span class="data-chip mono">${esc(tc)}</span>`).join("")}
+          </div>
+        </details>
+      `
+      )
+      .join("");
+    host.innerHTML = header + rows;
+  });
+}
+
+async function runHgncLookup(sym) {
+  const host = document.getElementById("hgnc-lookup-result");
+  const clean = String(sym || "").trim();
+  if (!host || !clean) return;
+  host.innerHTML = `<div class="card-desc">Querying local HGNC registry…</div>`;
+  try {
+    const res = await apiFetch(`/v1/concordance/module-a/gene/${encodeURIComponent(clean)}`);
+    const cls =
+      res.status === "approved"
+        ? "badge-ok"
+        : res.status === "alias_mapped" || res.status === "prev_symbol_mapped"
+          ? "badge-info"
+          : res.status === "ambiguous_symbol"
+            ? "badge-warn"
+            : "badge-err";
+    host.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong class="mono">${esc(res.raw_symbol)} → ${esc(res.gene_symbol || "UNRESOLVED")}</strong>
+        <span class="badge ${cls}">${esc(res.status)}</span>
+      </div>
+      <div class="kv-row"><span>HGNC ID</span><span class="mono">${esc(res.hgnc_id || "—")}</span></div>
+      <div class="kv-row"><span>Entrez / Ensembl</span><span class="mono">${esc(res.entrez_id || "—")} / ${esc(res.ensembl_gene_id || "—")}</span></div>
+      <div class="card-desc" style="margin-top:4px">${esc(res.message || "")}</div>
+    `;
+  } catch (err) {
+    host.innerHTML = `<div class="badge badge-err">${esc(err.message)}</div>`;
+  }
+}
+
+function formatModuleAItem(x) {
+  if (x === null || x === undefined) return "";
+  if (typeof x === "string") return x;
+  if (x.code || x.field_path || x.message) {
+    const sev = String(x.severity || "info").toUpperCase();
+    const loc = x.field_path || x.code || "schema";
+    return `[${sev}] ${loc}: ${x.raw_value ? `${x.raw_value} — ` : ""}${x.message || ""}`.trim();
+  }
+  if (x.gene || x.gene_symbol || x.name || x.modality) {
+    const who = x.gene || x.gene_symbol || x.raw_gene_symbol || x.name || "item";
+    const mod = x.modality ? `${x.modality} · ` : "";
+    const detail = x.finding || x.detail || x.raw_variant || x.alteration || x.value || x.measurement_status || "confirmed_negative";
+    return `${mod}${who} (${detail})`.trim();
+  }
+  return Object.entries(x)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" · ");
+}
+
+function renderPatientValidationResult(p) {
+  state.lastPatientProfile = p;
+  const card = document.getElementById("pt-result-card");
+  if (!card) return;
+  card.style.display = "block";
+  const provLabels = (p.provenance_sources || [])
+    .map((pr) => (typeof pr === "string" ? pr : `${pr.source_type}: ${pr.source_id}`))
+    .filter(Boolean);
+  document.getElementById("pt-result-title").textContent =
+    `ValidatedMolecularProfile · ${p.sample_id} (${p.profile_id})`;
+  document.getElementById("pt-result-meta").textContent =
+    `Drug: ${p.prescribed_drug?.drug_name || "Unspecified"} · Provenance: ${provLabels.join(", ") || "manual"} · ${p.extracted_at_utc || ""}`;
+
+  const negList = (p.confirmed_negatives || []).map(formatModuleAItem).filter(Boolean);
+  const missList = (p.missing_measurements || []).map(formatModuleAItem).filter(Boolean);
+  const flagSet = new Set([
+    ...(p.validation_issues || []).map(formatModuleAItem).filter(Boolean),
+    ...(p.unsupported_or_ambiguous_inputs || []).map(formatModuleAItem).filter(Boolean),
+  ]);
+  const allFlagged = [...flagSet];
+
+  document.getElementById("pt-kpi-grid").innerHTML = `
+    <div class="stat-card">
+      <div class="stat-label">Mutations evaluated</div>
+      <div class="stat-value accent">${p.mutations.length}</div>
+      <div class="stat-meta">Variants &amp; wild-type calls</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Confirmed negatives</div>
+      <div class="stat-value">${negList.length}</div>
+      <div class="stat-meta">Tested negative (not missing)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Missing (not measured)</div>
+      <div class="stat-value">${missList.length}</div>
+      <div class="stat-meta">Explicitly tracked gaps</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Malformed / ambiguous</div>
+      <div class="stat-value">${allFlagged.length}</div>
+      <div class="stat-meta">Flagged by Module A gate</div>
+    </div>
+  `;
+
+  const renderChipCol = (title, badgeCls, items, emptyText) => `
+    <div class="status-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="finding-title">${esc(title)}</div>
+        <span class="badge ${badgeCls}">${items.length}</span>
+      </div>
+      ${
+        items.length
+          ? `<div class="pill-list" style="margin-top:6px">${items.map((x) => `<span class="data-chip mono">${esc(x)}</span>`).join("")}</div>`
+          : `<div class="card-desc">${esc(emptyText)}</div>`
+      }
+    </div>
+  `;
+
+  document.getElementById("pt-three-col").innerHTML =
+    renderChipCol("Confirmed Negative (Explicit WT/Neutral)", "badge-info", negList, "No confirmed negatives recorded") +
+    renderChipCol("Missing Measurements (Never Invented)", "badge-warn", missList, "No missing analytes reported") +
+    renderChipCol("Malformed / Ambiguous / Rejected", "badge-err", allFlagged, "No malformed or ambiguous inputs detected");
+
+  const statusBadge = (st) => {
+    const map = {
+      detected: "badge-ok",
+      confirmed_negative: "badge-info",
+      not_measured: "badge-warn",
+      invalid_or_ambiguous: "badge-err",
+    };
+    return `<span class="badge ${map[st] || "badge-neutral"}">${esc(st)}</span>`;
+  };
+
+  const mutBody = document.querySelector("#pt-mut-table tbody");
+  mutBody.innerHTML = p.mutations.length
+    ? p.mutations
+        .map(
+          (m) => `
+        <tr>
+          <td class="mono">${esc(m.raw_gene_symbol)}</td>
+          <td><strong>${esc(m.gene_symbol || "—")}</strong> <span class="badge ${m.gene_resolution_status === "approved" ? "badge-ok" : "badge-info"}">${esc(m.gene_resolution_status)}</span></td>
+          <td class="mono">${esc(m.hgnc_id || "—")}</td>
+          <td class="mono">${esc(m.raw_variant || (m.measurement_status === "confirmed_negative" ? "wild-type" : "—"))}</td>
+          <td class="mono">${esc(m.protein_change || m.dna_change || "—")} <span style="color:var(--text-muted)">(${esc(m.variant_nomenclature_status)})</span></td>
+          <td class="num">${m.allele_frequency != null ? Number(m.allele_frequency).toFixed(3) : "—"}</td>
+          <td>${statusBadge(m.measurement_status)}</td>
+        </tr>
+      `
+        )
+        .join("")
+    : `<tr><td colspan="7" style="color:var(--text-muted)">No mutation rows parsed</td></tr>`;
+
+  const otherRows = [
+    ...(p.expression || []).map((e) => ({
+      mod: "Expression",
+      sym: `${e.raw_gene_symbol} → ${e.gene_symbol || "—"}`,
+      val: e.value != null ? `${e.value} ${e.unit || ""}`.trim() : (e.qualitative_call || "not_measured"),
+      st: e.measurement_status,
+      src: e.provenance ? `${e.provenance.source_type}: ${e.provenance.source_id}` : "manual",
+    })),
+    ...(p.copy_number || []).map((cn) => ({
+      mod: "Copy Number",
+      sym: `${cn.raw_gene_symbol} → ${cn.gene_symbol || "—"}`,
+      val: `${cn.alteration || cn.measurement_status}${cn.copy_number_value != null ? ` (CN=${cn.copy_number_value})` : ""}`,
+      st: cn.measurement_status,
+      src: cn.provenance ? `${cn.provenance.source_type}: ${cn.provenance.source_id}` : "manual",
+    })),
+    ...(p.biomarkers || []).map((bm) => ({
+      mod: "Biomarker",
+      sym: bm.name,
+      val: bm.value != null ? `${bm.value}${bm.unit ? ` ${bm.unit}` : ""}` : "not_measured",
+      st: bm.measurement_status,
+      src: bm.provenance ? `${bm.provenance.source_type}: ${bm.provenance.source_id}` : "manual",
+    })),
+  ];
+
+  const otherBody = document.querySelector("#pt-other-table tbody");
+  otherBody.innerHTML = otherRows.length
+    ? otherRows
+        .map(
+          (r) => `
+        <tr>
+          <td><strong>${esc(r.mod)}</strong></td>
+          <td class="mono">${esc(r.sym)}</td>
+          <td class="mono">${esc(r.val)}</td>
+          <td>${statusBadge(r.st)}</td>
+          <td class="mono">${esc(r.src)}</td>
+        </tr>
+      `
+        )
+        .join("")
+    : `<tr><td colspan="5" style="color:var(--text-muted)">No expression, copy-number, or biomarker rows parsed</td></tr>`;
+
+  document.getElementById("pt-raw-json").textContent = JSON.stringify(p, null, 2);
+}
+
+function setProfileMode(prefix, mode) {
+  if (prefix === "pt") state.ptMode = mode;
+  else state.concMode = mode;
+  document.querySelectorAll(`[data-${prefix}-mode]`).forEach((b) => {
+    const key = prefix === "pt" ? b.dataset.ptMode : b.dataset.concMode;
+    b.classList.toggle("active", key === mode);
+  });
+  ["text", "maf", "vcf", "csv"].forEach((m) => {
+    const panel = document.getElementById(`${prefix}-panel-${m}`);
+    if (panel) panel.style.display = m === mode ? "block" : "none";
+  });
+}
+
+function clearProfileChannelBoxes(prefix, keepStatus = false) {
+  const ids = [`${prefix}-report-text`, `${prefix}-maf-text`, `${prefix}-vcf-text`, `${prefix}-csv-text`];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  if (prefix === "pt") state.ptPdfBase64 = null;
+  else state.concPdfBase64 = null;
+  if (!keepStatus) {
+    const stEl = document.getElementById(`${prefix}-file-status`);
+    if (stEl) stEl.textContent = "Using manual editor text";
+  }
+}
+
+function classifyUploadedDocument(filename, text) {
+  const ext = (filename.split(".").pop() || "").toLowerCase();
+  const sample = String(text || "").trimStart().slice(0, 1500);
+  const firstLine = (sample.split(/\r?\n/).find((ln) => ln.trim() && !ln.trim().startsWith("#")) || "").toLowerCase();
+
+  if (ext === "pdf") return "pdf";
+  if (ext === "vcf" || sample.startsWith("##fileformat=VCF") || /^#CHROM\b/im.test(sample)) return "vcf";
+  if (ext === "maf") return "maf";
+
+  // Content-aware detection for .csv / .tsv / .txt: inspect headers for mutation/variant columns vs expression
+  if (ext === "csv" || ext === "tsv" || /\t/.test(firstLine) || /,/.test(firstLine)) {
+    const isMutHeader = /(hugo_symbol|hgvsp|hgvsc|variant_classification|protein_change|variants|molecular_profile|alteration|\bmutation\b)/.test(
+      firstLine
+    );
+    const isExprHeader = /(expression_value|log2_tpm|\btpm\b|z_score|\bexpression\b)/.test(firstLine);
+    if (isMutHeader) return "maf";
+    if (isExprHeader || ext === "csv" || ext === "tsv") return "csv";
+  }
+  return "text";
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function handleProfileFileUpload(file, prefix) {
+  if (!file) return;
+  const stem = file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 64) || "UPLOAD-SAMPLE";
+  const smpEl = document.getElementById(`${prefix}-sample-id`);
+  if (smpEl) smpEl.value = stem;
+
+  const stEl = document.getElementById(`${prefix}-file-status`);
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (ext === "pdf") {
+    const reader = new FileReader();
+    reader.onload = () => {
+      clearProfileChannelBoxes(prefix, true);
+      const b64 = arrayBufferToBase64(reader.result);
+      if (prefix === "pt") state.ptPdfBase64 = b64;
+      else state.concPdfBase64 = b64;
+      setProfileMode(prefix, "text");
+      if (stEl) stEl.textContent = `Loaded PDF: ${file.name} (${stem}) — stale text cleared`;
+      if (prefix === "pt") validatePatientProfile();
+      else runConcordanceAnalysis();
+    };
+    reader.readAsArrayBuffer(file);
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = String(reader.result || "");
+    const mode = classifyUploadedDocument(file.name, text);
+    clearProfileChannelBoxes(prefix, true);
+    setProfileMode(prefix, mode);
+    const mapEl = {
+      text: `${prefix}-report-text`,
+      maf: `${prefix}-maf-text`,
+      vcf: `${prefix}-vcf-text`,
+      csv: `${prefix}-csv-text`,
+    }[mode];
+    if (mapEl) document.getElementById(mapEl).value = text;
+    if (stEl) stEl.textContent = `Loaded ${mode.toUpperCase()}: ${file.name} (${stem}) — stale fields cleared`;
+    if (prefix === "pt") validatePatientProfile();
+    else runConcordanceAnalysis();
+  };
+  reader.readAsText(file);
+}
+
+async function validatePatientProfile() {
+  const payload = {
+    sample_id: document.getElementById("pt-sample-id").value.trim() || "PT-CUSTOM-01",
+    cancer_type: document.getElementById("pt-cancer-type").value.trim() || null,
+    cancer_subtype: document.getElementById("pt-cancer-subtype").value.trim() || null,
+    cancer_stage: document.getElementById("pt-cancer-stage").value.trim() || null,
+    drug_name: document.getElementById("pt-drug-name").value.trim() || "",
+    text_report: document.getElementById("pt-report-text").value.trim() || null,
+    maf_text: document.getElementById("pt-maf-text").value.trim() || null,
+    vcf_text: document.getElementById("pt-vcf-text").value.trim() || null,
+    expression_csv_text: document.getElementById("pt-csv-text").value.trim() || null,
+    pdf_base64: state.ptPdfBase64 || null,
+  };
+  triggerSystemEvent({
+    kind: "select",
+    pose: "inspect",
+    label: `Module A: ${payload.sample_id}`,
+    detail: "Checking HGNC symbols, variants & missing vs negative states",
+    color: "#38bdf8",
+    chapter: 1,
+    durationMs: 2400,
+  });
+  const validated = await apiFetch("/v1/concordance/module-a/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  renderPatientValidationResult(validated);
+  const issues = (validated.validation_issues || []).length;
+  triggerSystemEvent({
+    kind: issues ? "abstain" : "predict",
+    pose: issues ? "shield" : "celebrate",
+    label: `${validated.profile_id} (${issues} issues)`,
+    detail: `${validated.mutations.length} muts · ${validated.confirmed_negatives.length} neg · ${validated.missing_measurements.length} missing`,
+    color: issues ? "#f59e0b" : "#22c55e",
+    durationMs: 3200,
+  });
+}
+
+async function runConcordanceAnalysis() {
+  const sampleId = document.getElementById("conc-sample-id").value.trim() || "SYN-CUSTOM-01";
+  const drugName = document.getElementById("conc-drug-name").value.trim();
+  const cType = document.getElementById("conc-cancer-type").value.trim();
+  const cSub = document.getElementById("conc-cancer-subtype").value.trim();
+  const cStage = document.getElementById("conc-cancer-stage").value.trim();
+  const repText = document.getElementById("conc-report-text")?.value.trim() || "";
+  const mafText = document.getElementById("conc-maf-text")?.value.trim() || "";
+  const vcfText = document.getElementById("conc-vcf-text")?.value.trim() || "";
+  const csvText = document.getElementById("conc-csv-text")?.value.trim() || "";
+  const runLive = document.getElementById("conc-live-pred-chk").checked;
+
+  triggerSystemEvent({
+    kind: "select",
+    pose: "inspect",
+    label: `Concordance: ${sampleId} × ${drugName || "?"}`,
+    detail: "Running Modules A→F concordance pipeline",
+    color: "#38bdf8",
+    chapter: 3,
+    durationMs: 3200,
+  });
+
+  const rep = await apiFetch("/v1/concordance/runs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      drug_name: drugName || undefined,
+      text_report: repText || undefined,
+      maf_text: mafText || undefined,
+      vcf_text: vcfText || undefined,
+      expression_csv_text: csvText || undefined,
+      pdf_base64: state.concPdfBase64 || undefined,
+      run_live_prediction: runLive,
+      profile: {
+        sample_id: sampleId,
+        cancer_type: cType || null,
+        cancer_subtype: cSub || null,
+        cancer_stage: cStage || null,
+        drug_name: drugName || "",
+      },
+    }),
+  });
+  renderConcordanceReport(rep);
+  const status = rep.concordance_summary.evidence_sufficiency_status;
+  triggerSystemEvent({
+    kind: status === "conflicting_evidence_identified" ? "blocked" : status === "insufficient_for_concordance" ? "abstain" : "predict",
+    pose: status === "conflicting_evidence_identified" ? "block" : "celebrate",
+    label: `${rep.run_id} · ${drugName}`,
+    detail: status.replaceAll("_", " "),
+    color: status === "conflicting_evidence_identified" ? "#ef4444" : status === "insufficient_for_concordance" ? "#f59e0b" : "#22c55e",
+    chapter: 4,
+    durationMs: 4200,
+  });
+  await Promise.all([refreshConcordanceHistory(), refreshSecurityView(false)]);
 }
 
 function formatSampleTextReport(sample) {
@@ -1853,21 +2693,51 @@ async function refreshConcordanceSamples() {
   } catch {
     state.concordanceSamples = [];
   }
+  const applyPresetToPatient = (s) => {
+    if (!s) return;
+    clearProfileChannelBoxes("pt");
+    setProfileMode("pt", "text");
+    document.getElementById("pt-sample-id").value = s.sample_id || "";
+    document.getElementById("pt-drug-name").value = s.prescribed_drug?.drug_name || "";
+    document.getElementById("pt-cancer-type").value = s.cancer?.cancer_type || "";
+    document.getElementById("pt-cancer-subtype").value = s.cancer?.cancer_subtype || "";
+    document.getElementById("pt-cancer-stage").value = s.cancer?.cancer_stage || "";
+    document.getElementById("pt-report-text").value = formatSampleTextReport(s);
+    validatePatientProfile();
+  };
+
+  const ptHost = document.getElementById("pt-preset-row");
+  if (ptHost) {
+    ptHost.innerHTML = state.concordanceSamples
+      .map((s, idx) => `<button class="btn btn-secondary btn-sm pt-preset-btn" type="button" data-sidx="${idx}">${esc(s.sample_id)} · ${esc(s.prescribed_drug?.drug_name || "")}</button>`)
+      .join("");
+    ptHost.querySelectorAll(".pt-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyPresetToPatient(state.concordanceSamples[Number(btn.dataset.sidx)]));
+    });
+  }
+
   const host = document.getElementById("conc-preset-row");
   if (!host) return;
   host.innerHTML = state.concordanceSamples
-    .map((s, idx) => `<button class="btn btn-secondary btn-sm conc-preset-btn" data-sidx="${idx}">${esc(s.sample_id)} · ${esc(s.prescribed_drug?.drug_name || "")}</button>`)
+    .map((s, idx) => `<button class="btn btn-secondary btn-sm conc-preset-btn" type="button" data-sidx="${idx}">${esc(s.sample_id)} · ${esc(s.prescribed_drug?.drug_name || "")}</button>`)
     .join("");
   host.querySelectorAll(".conc-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const s = state.concordanceSamples[Number(btn.dataset.sidx)];
       if (!s) return;
+      clearProfileChannelBoxes("conc");
+      setProfileMode("conc", "text");
+      const dname = s.prescribed_drug?.drug_name || "";
       document.getElementById("conc-sample-id").value = s.sample_id || "";
-      document.getElementById("conc-drug-name").value = s.prescribed_drug?.drug_name || "";
+      document.getElementById("conc-drug-name").value = dname;
       document.getElementById("conc-cancer-type").value = s.cancer?.cancer_type || "";
       document.getElementById("conc-cancer-subtype").value = s.cancer?.cancer_subtype || "";
       document.getElementById("conc-cancer-stage").value = s.cancer?.cancer_stage || "";
       document.getElementById("conc-report-text").value = formatSampleTextReport(s);
+      if (moleculeStages.concordance && dname) {
+        moleculeStages.concordance.load({ drugName: dname, label: `${dname} · Prescribed Compound` });
+      }
+      runConcordanceAnalysis();
     });
   });
 }
@@ -1880,6 +2750,13 @@ function renderConcordanceReport(rep) {
 
   const conc = rep.concordance_summary;
   const drug = rep.specified_prescribed_drug;
+  if (moleculeStages.concordance && drug) {
+    moleculeStages.concordance.load({
+      smiles: drug.canonical_smiles || null,
+      drugName: drug.prescribed_drug_name || null,
+      label: `${drug.prescribed_drug_name || "Compound"} · ${drug.chemical_identity_status || ""}`,
+    });
+  }
   const de = rep.drug_target_evidence;
   const pw = rep.relevant_biological_pathways;
   const exp = rep.experimental_sentinelrx_findings;
@@ -1908,10 +2785,51 @@ function renderConcordanceReport(rep) {
   const gdsc = exp.gdsc2_evidence;
   const ctrp = exp.ctrpv2_independent_validation;
   const rp = exp.representative_prediction;
+  const mf = rep.available_molecular_findings || {};
+  const prioritizedMuts = [...(mf.mutations || [])].sort((a, b) => {
+    const score = (m) => {
+      const sym = String(m.gene_symbol || "").toUpperCase();
+      const drivers = new Set(["EGFR", "KRAS", "TP53", "BRAF", "ALK", "MET", "ERBB2", "PIK3CA", "STK11", "KEAP1", "ROS1", "RET", "RB1"]);
+      const isDriver = drivers.has(sym) ? 4 : 0;
+      const isNonSilent = String(m.variant_classification || "").toLowerCase() !== "silent" ? 2 : 0;
+      const hasProt = m.protein_change ? 1 : 0;
+      return isDriver + isNonSilent + hasProt;
+    };
+    return score(b) - score(a);
+  });
+  const mutChips = prioritizedMuts.slice(0, 18).map((m) => {
+    const clsBadge = m.measurement_status === "detected" ? "badge-ok" : m.measurement_status === "confirmed_negative" ? "badge-info" : "badge-err";
+    const call = m.protein_change || m.dna_change || m.raw_variant || m.variant_classification || m.measurement_status;
+    return `<span class="badge ${clsBadge}" style="font-size:11px">${esc(m.gene_symbol || m.raw_gene_symbol)} · ${esc(call)}</span>`;
+  });
+  const extraMutCount = Math.max(0, prioritizedMuts.length - 18);
+  const otherChips = [
+    ...(mf.expression || []).slice(0, 12).map((e) => `<span class="data-chip mono">EXPR ${esc(e.gene_symbol || e.raw_gene_symbol)}=${esc(e.value != null ? e.value : e.measurement_status)}</span>`),
+    ...(mf.copy_number || []).slice(0, 12).map((cn) => `<span class="data-chip mono">CNA ${esc(cn.gene_symbol || cn.raw_gene_symbol)}=${esc(cn.alteration || cn.measurement_status)}</span>`),
+    ...(mf.biomarkers || []).slice(0, 12).map((bm) => `<span class="data-chip mono">${esc(bm.name)}=${esc(bm.value != null ? bm.value : bm.measurement_status)}</span>`),
+  ];
+  const provSet = new Set();
+  [...(mf.mutations || []), ...(mf.expression || []), ...(mf.copy_number || []), ...(mf.biomarkers || [])].forEach((rec) => {
+    if (rec.provenance) provSet.add(`${rec.provenance.source_type}: ${rec.provenance.source_id}`);
+  });
+  const provText = [...provSet].slice(0, 3).join(", ") || "manual input";
+  const resolvedPct = (((mf.completeness_summary && mf.completeness_summary.resolved_gene_fraction) ?? 1) * 100).toFixed(1);
 
   document.getElementById("conc-result-body").innerHTML = `
     <div class="pep-banner ${cls}">
       <strong>${esc(st.replaceAll("_", " "))}</strong> — ${esc(conc.sufficiency_explanation)}
+    </div>
+
+    <div class="status-panel" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div class="finding-title">Extracted Patient Molecular Findings — ${esc(mf.sample_id || "")}</div>
+        <span class="card-desc" style="margin:0">${prioritizedMuts.length} mutation(s) · ${resolvedPct}% HGNC-resolved · Source: <span class="mono">${esc(provText)}</span></span>
+      </div>
+      <div class="pill-list" style="margin-top:8px">
+        ${mutChips.length ? mutChips.join("") : `<span class="card-desc">No mutation entries parsed</span>`}
+        ${extraMutCount > 0 ? `<span class="data-chip mono">+${extraMutCount} more somatic rows (export JSON for full list)</span>` : ""}
+        ${otherChips.join("")}
+      </div>
     </div>
 
     <div class="two-col">
@@ -2017,6 +2935,23 @@ async function init() {
   initMiniStickHud();
   setupScrollTelemetry();
   setupScrollytelling();
+
+  moleculeStages.passport = new Molecule3DAnimator({
+    canvasId: "passport-mol-canvas",
+    metaId: "passport-mol-meta",
+    titleId: "passport-mol-title",
+    badgeId: "passport-mol-badge",
+    spinBtnId: "passport-mol-spin",
+    resetBtnId: "passport-mol-reset",
+  });
+  moleculeStages.concordance = new Molecule3DAnimator({
+    canvasId: "conc-mol-canvas",
+    metaId: "conc-mol-meta",
+    titleId: "conc-mol-title",
+    badgeId: "conc-mol-badge",
+    spinBtnId: "conc-mol-spin",
+    resetBtnId: "conc-mol-reset",
+  });
 
   const health = await fetch("/health").then((r) => r.json());
   document.getElementById("sb-audit").textContent = health.audit_chain_ok ? "VERIFIED" : "FAILED";
@@ -2134,11 +3069,147 @@ async function init() {
   document.getElementById("run-pep-btn").addEventListener("click", () => submitPassport());
   document.getElementById("test-swap-btn").addEventListener("click", () => {
     document.getElementById("smiles-input").value = "CCO";
+    moleculeStages.passport?.load({ smiles: "CCO", label: "Ethanol (Simulated Swap · CCO)" });
     submitPassport(null, "CCO");
   });
   document.getElementById("test-ood-btn").addEventListener("click", () => {
-    document.getElementById("smiles-input").value = "BrC1=CC=C2C=CC=CC2=C1";
-    submitPassport("EXT:NOVEL_TEST", "BrC1=CC=C2C=CC=CC2=C1");
+    const nov = "BrC1=CC=C2C=CC=CC2=C1";
+    document.getElementById("smiles-input").value = nov;
+    moleculeStages.passport?.load({ smiles: nov, label: "2-Bromonaphthalene (Novel OOD Scaffold)" });
+    submitPassport("EXT:NOVEL_TEST", nov);
+  });
+
+  let smilesDebounce = null;
+  document.getElementById("smiles-input").addEventListener("input", (e) => {
+    clearTimeout(smilesDebounce);
+    const val = e.target.value.trim();
+    smilesDebounce = setTimeout(() => {
+      if (val && moleculeStages.passport) {
+        moleculeStages.passport.load({ smiles: val, label: `Custom SMILES · ${val.slice(0, 28)}` });
+      }
+    }, 240);
+  });
+
+  let concDrugDebounce = null;
+  document.getElementById("conc-drug-name")?.addEventListener("input", (e) => {
+    clearTimeout(concDrugDebounce);
+    const val = e.target.value.trim();
+    concDrugDebounce = setTimeout(() => {
+      if (val && moleculeStages.concordance) {
+        moleculeStages.concordance.load({ drugName: val, label: `${val} · Prescribed Compound` });
+      }
+    }, 280);
+  });
+
+  // Patient Profile · Module A & Concordance multi-format interactive wiring
+  document.querySelectorAll("[data-pt-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => setProfileMode("pt", btn.dataset.ptMode));
+  });
+  document.querySelectorAll("[data-conc-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => setProfileMode("conc", btn.dataset.concMode));
+  });
+
+  document.getElementById("pt-file-input")?.addEventListener("change", (ev) => {
+    handleProfileFileUpload(ev.target.files?.[0], "pt");
+  });
+  document.getElementById("conc-file-input")?.addEventListener("change", (ev) => {
+    handleProfileFileUpload(ev.target.files?.[0], "conc");
+  });
+  document.getElementById("conc-clear-inputs-btn")?.addEventListener("click", () => {
+    clearProfileChannelBoxes("conc");
+    const fi = document.getElementById("conc-file-input");
+    if (fi) fi.value = "";
+    const st = document.getElementById("conc-file-status");
+    if (st) st.textContent = "Cleared — enter structured notes, MAF, VCF, or upload a file";
+  });
+
+  document.getElementById("pt-malformed-btn")?.addEventListener("click", () => {
+    clearProfileChannelBoxes("pt");
+    setProfileMode("pt", "text");
+    document.getElementById("pt-sample-id").value = "SYN-MALFORMED-TEST";
+    document.getElementById("pt-drug-name").value = "Osimertinib";
+    document.getElementById("pt-report-text").value = [
+      "Mutations:",
+      "- ERBB1 p.L858R (VAF=0.39)",
+      "- INVALID_GENE_!! bad_variant_syntax (VAF=1.45)",
+      "- KRAS wild-type",
+      "Expression:",
+      "- EGFR: not_a_number log2(TPM+1)",
+      "- MET: 0.0 log2(TPM+1)",
+      "- ALK: N/A",
+    ].join("\n");
+    validatePatientProfile();
+  });
+
+  document.getElementById("pt-zero-missing-btn")?.addEventListener("click", () => {
+    clearProfileChannelBoxes("pt");
+    setProfileMode("pt", "text");
+    document.getElementById("pt-sample-id").value = "SYN-ZERO-VS-MISSING";
+    document.getElementById("pt-report-text").value = [
+      "Mutations:",
+      "- EGFR p.T790M (VAF=0.22)",
+      "- BRAF wild-type",
+      "Expression:",
+      "- MET: 0.0 log2(TPM+1)",
+      "- ALK: N/A",
+      "Copy Number:",
+      "- ERBB2 neutral (CN=2.0)",
+      "Biomarkers:",
+      "- PD-L1: not tested",
+    ].join("\n");
+    validatePatientProfile();
+  });
+
+  document.getElementById("run-pt-validate-btn")?.addEventListener("click", validatePatientProfile);
+
+  document.getElementById("send-to-conc-btn")?.addEventListener("click", () => {
+    const dname = document.getElementById("pt-drug-name").value.trim();
+    document.getElementById("conc-sample-id").value = document.getElementById("pt-sample-id").value.trim();
+    document.getElementById("conc-drug-name").value = dname;
+    document.getElementById("conc-cancer-type").value = document.getElementById("pt-cancer-type").value.trim();
+    document.getElementById("conc-cancer-subtype").value = document.getElementById("pt-cancer-subtype").value.trim();
+    document.getElementById("conc-cancer-stage").value = document.getElementById("pt-cancer-stage").value.trim();
+    document.getElementById("conc-report-text").value = document.getElementById("pt-report-text")?.value || "";
+    document.getElementById("conc-maf-text").value = document.getElementById("pt-maf-text")?.value || "";
+    document.getElementById("conc-vcf-text").value = document.getElementById("pt-vcf-text")?.value || "";
+    document.getElementById("conc-csv-text").value = document.getElementById("pt-csv-text")?.value || "";
+    state.concPdfBase64 = state.ptPdfBase64;
+    const ptStatus = document.getElementById("pt-file-status")?.textContent || "";
+    const concStatus = document.getElementById("conc-file-status");
+    if (concStatus && ptStatus) concStatus.textContent = `Transferred from Module A (${ptStatus})`;
+    setProfileMode("conc", state.ptMode || "text");
+    setActiveView("concordance");
+    if (moleculeStages.concordance && dname) {
+      moleculeStages.concordance.load({ drugName: dname, label: `${dname} · Prescribed Compound` });
+    }
+    runConcordanceAnalysis();
+  });
+
+  document.getElementById("export-pt-json")?.addEventListener("click", () => {
+    if (!state.lastPatientProfile) return;
+    const blob = new Blob([JSON.stringify(state.lastPatientProfile, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.lastPatientProfile.sample_id}_module_a.json`;
+    a.click();
+  });
+
+  document.getElementById("hgnc-lookup-btn")?.addEventListener("click", () => {
+    runHgncLookup(document.getElementById("hgnc-lookup-input")?.value);
+  });
+  document.getElementById("hgnc-lookup-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runHgncLookup(e.target.value);
+    }
+  });
+  document.querySelectorAll(".hgnc-quick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sym = btn.dataset.sym || "";
+      const inp = document.getElementById("hgnc-lookup-input");
+      if (inp) inp.value = sym;
+      runHgncLookup(sym);
+    });
   });
 
   document.getElementById("export-pep-json").addEventListener("click", () => {
@@ -2174,54 +3245,7 @@ async function init() {
 
   const runConcBtn = document.getElementById("run-conc-btn");
   if (runConcBtn) {
-    runConcBtn.addEventListener("click", async () => {
-      const sampleId = document.getElementById("conc-sample-id").value.trim() || "SYN-CUSTOM-01";
-      const drugName = document.getElementById("conc-drug-name").value.trim();
-      const cType = document.getElementById("conc-cancer-type").value.trim();
-      const cSub = document.getElementById("conc-cancer-subtype").value.trim();
-      const cStage = document.getElementById("conc-cancer-stage").value.trim();
-      const repText = document.getElementById("conc-report-text").value;
-      const runLive = document.getElementById("conc-live-pred-chk").checked;
-
-      triggerSystemEvent({
-        kind: "select",
-        pose: "inspect",
-        label: `Concordance: ${sampleId} × ${drugName || "?"}`,
-        detail: "Running Modules A→F concordance pipeline",
-        color: "#38bdf8",
-        chapter: 3,
-        durationMs: 3200,
-      });
-
-      const rep = await apiFetch("/v1/concordance/runs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          drug_name: drugName || undefined,
-          text_report: repText || undefined,
-          run_live_prediction: runLive,
-          profile: {
-            sample_id: sampleId,
-            cancer_type: cType || null,
-            cancer_subtype: cSub || null,
-            cancer_stage: cStage || null,
-            drug_name: drugName || "",
-          },
-        }),
-      });
-      renderConcordanceReport(rep);
-      const status = rep.concordance_summary.evidence_sufficiency_status;
-      triggerSystemEvent({
-        kind: status === "conflicting_evidence_identified" ? "blocked" : status === "insufficient_for_concordance" ? "abstain" : "predict",
-        pose: status === "conflicting_evidence_identified" ? "block" : "celebrate",
-        label: `${rep.run_id} · ${drugName}`,
-        detail: status.replaceAll("_", " "),
-        color: status === "conflicting_evidence_identified" ? "#ef4444" : status === "insufficient_for_concordance" ? "#f59e0b" : "#22c55e",
-        chapter: 4,
-        durationMs: 4200,
-      });
-      await Promise.all([refreshConcordanceHistory(), refreshSecurityView(false)]);
-    });
+    runConcBtn.addEventListener("click", runConcordanceAnalysis);
   }
 
   const expConcJson = document.getElementById("export-conc-json");

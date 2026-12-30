@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import json
 import os
@@ -33,6 +34,7 @@ from sentinelrx.concordance.report_builder import ConcordanceReportBuilder, rend
 from sentinelrx.passport.builder import PassportEngine
 from sentinelrx.passport.schema import render_passport_markdown
 from sentinelrx.security.audit_log import AuditTrail
+from sentinelrx.security.compound import depict_molecule_2d
 from sentinelrx.security.manifest import IntegrityVerificationError, verify_manifest
 from sentinelrx.storage.db import SentinelDatabase
 
@@ -68,10 +70,11 @@ class ModuleAValidateRequest(BaseModel):
     expression: list[dict[str, Any]] = Field(default_factory=list)
     copy_number: list[dict[str, Any]] = Field(default_factory=list)
     biomarkers: list[dict[str, Any]] = Field(default_factory=list)
-    maf_text: str | None = Field(default=None, max_length=200000)
-    vcf_text: str | None = Field(default=None, max_length=200000)
-    expression_csv_text: str | None = Field(default=None, max_length=200000)
-    text_report: str | None = Field(default=None, max_length=200000)
+    maf_text: str | None = Field(default=None, max_length=5000000)
+    vcf_text: str | None = Field(default=None, max_length=5000000)
+    expression_csv_text: str | None = Field(default=None, max_length=5000000)
+    text_report: str | None = Field(default=None, max_length=5000000)
+    pdf_base64: str | None = Field(default=None, max_length=5000000)
 
 
 class ModuleBDrugRequest(BaseModel):
@@ -111,10 +114,11 @@ class ModuleEConcordanceRequest(BaseModel):
     drug_identifier: str | None = Field(default=None, max_length=128)
     submitted_smiles: str | None = Field(default=None, max_length=512)
     representative_cell_line_id: str | None = Field(default=None, max_length=32)
-    maf_text: str | None = Field(default=None, max_length=200000)
-    vcf_text: str | None = Field(default=None, max_length=200000)
-    expression_csv_text: str | None = Field(default=None, max_length=200000)
-    text_report: str | None = Field(default=None, max_length=200000)
+    maf_text: str | None = Field(default=None, max_length=5000000)
+    vcf_text: str | None = Field(default=None, max_length=5000000)
+    expression_csv_text: str | None = Field(default=None, max_length=5000000)
+    text_report: str | None = Field(default=None, max_length=5000000)
+    pdf_base64: str | None = Field(default=None, max_length=5000000)
     pdf_base64: str | None = Field(default=None, max_length=2000000)
     run_live_prediction: bool = True
 
@@ -422,12 +426,22 @@ def create_app(
             exclude={"maf_text", "vcf_text", "expression_csv_text", "text_report"},
             exclude_none=True,
         )
+        extra_bundles = []
+        if payload.pdf_base64 and payload.pdf_base64.strip():
+            try:
+                raw_bytes = base64.b64decode(payload.pdf_base64.strip(), validate=True)
+                _, pdf_bundle = parse_pdf_report(raw_bytes, source_id="uploaded_report.pdf")
+                extra_bundles.append(pdf_bundle)
+            except (ValueError, PDFExtractionError) as exc:
+                raise HTTPException(status_code=422, detail=f"PDF extraction failed: {exc}") from exc
+
         profile = extractor.extract_from_documents(
             payload=structured,
             maf_text=payload.maf_text,
             vcf_text=payload.vcf_text,
             expression_csv_text=payload.expression_csv_text,
             text_report=payload.text_report,
+            extra_bundles=extra_bundles,
             sample_id=payload.sample_id,
         )
         audit.record(
@@ -719,6 +733,64 @@ def create_app(
         if format == "markdown":
             return PlainTextResponse(render_concordance_markdown(rep), media_type="text/markdown")
         return rep
+
+    @app.get("/v1/chemistry/molecule")
+    def depict_chemistry_molecule(
+        request: Request,
+        smiles: str | None = Query(default=None, max_length=512),
+        drug_name: str | None = Query(default=None, max_length=128),
+        x_api_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _auth_and_permit(request, x_api_key, "predict:read", drug_name or "molecule_depict")
+        target_smiles = smiles
+        resolved_name = drug_name
+        if not target_smiles and drug_name:
+            clean_dn = guard_text_input(drug_name, "drug_name")
+            ev = DrugEvidenceAnalyzer(root=ws_root).analyze_drug(drug_name=clean_dn)
+            target_smiles = ev.canonical_smiles
+            resolved_name = ev.drug_name
+        if not target_smiles:
+            return {"valid": False, "drug_name": resolved_name, "error": "No SMILES available for compound depiction."}
+        clean_smi = guard_text_input(target_smiles, "smiles")
+        dep = depict_molecule_2d(clean_smi)
+        dep["drug_name"] = resolved_name or clean_smi
+        return dep
+
+    @app.get("/v1/validation/suite")
+    def get_validation_suite_inventory(
+        request: Request,
+        x_api_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _auth_and_permit(request, x_api_key, "metrics:read", "validation_suite_inventory")
+        tests_dir = ws_root / "tests"
+        files_out: list[dict[str, Any]] = []
+        total_cases = 0
+        if tests_dir.exists():
+            for tf in sorted(tests_dir.glob("test_*.py")):
+                try:
+                    tree = ast.parse(tf.read_text(encoding="utf-8"))
+                    mod_doc = ast.get_docstring(tree) or ""
+                    cases = [
+                        node.name
+                        for node in tree.body
+                        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                    ]
+                    total_cases += len(cases)
+                    files_out.append(
+                        {
+                            "file": tf.name,
+                            "summary": mod_doc.splitlines()[0] if mod_doc else tf.stem,
+                            "test_cases": cases,
+                            "count": len(cases),
+                        }
+                    )
+                except Exception:
+                    continue
+        return {
+            "total_files": len(files_out),
+            "total_test_functions": total_cases,
+            "files": files_out,
+        }
 
     return app
 

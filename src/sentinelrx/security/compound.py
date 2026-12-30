@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
 
 from rdkit import Chem, RDLogger
+from rdkit.Chem import AllChem, Descriptors, rdDepictor, rdMolDescriptors
 from rdkit.Chem.inchi import MolToInchiKey
 
 RDLogger.DisableLog("rdApp.*")
@@ -148,3 +151,103 @@ def verify_compound_identity(
         reason="Canonical structure and InChIKey match trusted registry.",
         passed=True,
     )
+
+
+@lru_cache(maxsize=256)
+def _compute_cached_structure(canon: str, inchikey: str) -> dict[str, Any]:
+    """Generate normalized 3D conformer coordinates (ETKDGv3 -> MMFF, 2D fallback) for canonical SMILES."""
+    mol = Chem.MolFromSmiles(canon)
+    if mol is None:
+        return {"valid": False, "error": "Unable to parse canonical SMILES."}
+
+    is_3d = False
+    render_mol = mol
+    try:
+        mol_h = Chem.AddHs(mol)
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 42
+        embed_rc = AllChem.EmbedMolecule(mol_h, params)
+        if embed_rc != 0:
+            embed_rc = AllChem.EmbedMolecule(mol_h, randomSeed=42, useRandomCoords=True)
+        if embed_rc == 0:
+            try:
+                AllChem.MMFFOptimizeMolecule(mol_h, maxIters=80)
+            except Exception:
+                pass
+            render_mol = Chem.RemoveHs(mol_h)
+            is_3d = True
+    except Exception:
+        is_3d = False
+
+    if not is_3d or render_mol.GetNumConformers() == 0:
+        rdDepictor.Compute2DCoords(render_mol)
+
+    conf = render_mol.GetConformer()
+    raw_coords = [
+        (conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y, conf.GetAtomPosition(i).z)
+        for i in range(render_mol.GetNumAtoms())
+    ]
+    if raw_coords:
+        xs = [c[0] for c in raw_coords]
+        ys = [c[1] for c in raw_coords]
+        zs = [c[2] for c in raw_coords]
+        cx = 0.5 * (min(xs) + max(xs))
+        cy = 0.5 * (min(ys) + max(ys))
+        cz = 0.5 * (min(zs) + max(zs))
+        span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 1e-3)
+        half = 0.5 * span
+        norm_coords = [((x - cx) / half, -(y - cy) / half, (z - cz) / half) for x, y, z in raw_coords]
+    else:
+        norm_coords = []
+
+    atoms = []
+    for i, atom in enumerate(render_mol.GetAtoms()):
+        nx, ny, nz = norm_coords[i]
+        atoms.append(
+            {
+                "idx": i,
+                "symbol": atom.GetSymbol(),
+                "x": round(nx, 4),
+                "y": round(ny, 4),
+                "z": round(nz, 4),
+                "aromatic": bool(atom.GetIsAromatic()),
+                "charge": int(atom.GetFormalCharge()),
+            }
+        )
+
+    bonds = []
+    for bond in render_mol.GetBonds():
+        bonds.append(
+            {
+                "begin": int(bond.GetBeginAtomIdx()),
+                "end": int(bond.GetEndAtomIdx()),
+                "order": float(bond.GetBondTypeAsDouble()),
+                "aromatic": bool(bond.GetIsAromatic()),
+            }
+        )
+
+    return {
+        "valid": True,
+        "canonical_smiles": canon,
+        "inchikey": inchikey,
+        "formula": rdMolDescriptors.CalcMolFormula(mol),
+        "molecular_weight": round(float(Descriptors.MolWt(mol)), 2),
+        "heavy_atom_count": int(mol.GetNumHeavyAtoms()),
+        "ring_count": int(rdMolDescriptors.CalcNumRings(mol)),
+        "is_3d": is_3d,
+        "atoms": atoms,
+        "bonds": bonds,
+    }
+
+
+def depict_molecule_3d(smiles: str) -> dict[str, Any]:
+    """Compute normalized 3D coordinates (ETKDGv3), bonds, and descriptors for live 3D UI animation."""
+    canon, inchikey, err = canonicalize_smiles(smiles)
+    if err is not None or canon is None or inchikey is None:
+        return {"valid": False, "error": err or "Invalid SMILES."}
+    return _compute_cached_structure(canon, inchikey)
+
+
+def depict_molecule_2d(smiles: str) -> dict[str, Any]:
+    """Backward-compatible wrapper returning normalized 3D+2D coordinates and descriptors."""
+    return depict_molecule_3d(smiles)
