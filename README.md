@@ -60,3 +60,9 @@ To bind **PostgreSQL** instead of SQLite, set `$env:SENTINELRX_DATABASE_URL = "p
 - [docs/PROGRESS_AND_METRICS_GUIDE.md](docs/PROGRESS_AND_METRICS_GUIDE.md)
 - [docs/threat_model.md](docs/threat_model.md)
 - [docs/data_card.md](docs/data_card.md) · [docs/model_card.md](docs/model_card.md)
+
+## Patient Reports
+- https://civicdb.org/molecular-profiles/home
+- https://www.cbioportal.org/
+- https://portal.gdc.cancer.gov/analysis_page?app=Downloads
+
