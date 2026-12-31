@@ -1,3 +1,7 @@
+
+
+Uploading SentinelRX_LinkedIn_Showcase_45s.mp4…
+
 # SentinelRX
 
 A reproducible, multi-modal preclinical research framework for predicting anticancer drug response in cancer cell lines, validating cross-dataset generalization, quantifying aleatoric and epistemic uncertainty, explaining model-associated molecular signals, and enforcing end-to-end data, compound, and model security.
