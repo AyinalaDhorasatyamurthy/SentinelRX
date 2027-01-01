@@ -88,13 +88,13 @@ function setupRevealObserver() {
     revealObserver.disconnect();
   }
   const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const targets = document.querySelectorAll(".view.active .card, .view.active .stat-card");
+  const targets = document.querySelectorAll(".view.active .card, .view.active .stat-card, .view.active .philosophy-band, .view.active .editorial-spotlight");
 
   targets.forEach((el, idx) => {
     el.classList.add("reveal-block");
-    el.style.setProperty("--reveal-delay", `${Math.min(idx % 5, 4) * 45}ms`);
+    el.style.setProperty("--reveal-delay", `${Math.min(idx % 5, 4) * 35}ms`);
     const rect = el.getBoundingClientRect();
-    if (prefersReduced || (rect.height > 0 && rect.top < window.innerHeight + 80)) {
+    if (prefersReduced || (rect.height > 0 && rect.top < window.innerHeight + 60 && rect.bottom > -40)) {
       el.classList.add("is-visible");
       el.querySelectorAll(".chart-host").forEach((ch) => ch.classList.add("is-drawn"));
       el.querySelectorAll("[data-count-target]").forEach((numEl) => animateCountOnce(numEl));
@@ -107,28 +107,23 @@ function setupRevealObserver() {
     return;
   }
 
+  // Bi-directional scroll observer: cards shrink softly outside viewport and expand smoothly back to position on scroll up/down
   revealObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        entry.target.querySelectorAll(".chart-host").forEach((ch) => {
-          ch.classList.add("is-drawn");
-        });
-        entry.target.querySelectorAll("[data-count-target]").forEach((numEl) => {
-          animateCountOnce(numEl);
-        });
-        revealObserver.unobserve(entry.target);
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          entry.target.querySelectorAll(".chart-host").forEach((ch) => ch.classList.add("is-drawn"));
+          entry.target.querySelectorAll("[data-count-target]").forEach((numEl) => animateCountOnce(numEl));
+        } else {
+          entry.target.classList.remove("is-visible");
+        }
       });
     },
-    { threshold: 0.01, rootMargin: "0px 0px 80px 0px" }
+    { threshold: 0.04, rootMargin: "20px 0px 20px 0px" }
   );
 
-  targets.forEach((el) => {
-    if (!el.classList.contains("is-visible")) {
-      revealObserver.observe(el);
-    }
-  });
+  targets.forEach((el) => revealObserver.observe(el));
 }
 
 function animateCountOnce(el) {
@@ -161,18 +156,48 @@ function animateCountOnce(el) {
 function setupScrollTelemetry() {
   const bar = document.getElementById("scroll-progress");
   const topbar = document.getElementById("topbar");
+  const heroCard = document.getElementById("hero-film-section");
+  const geoStar = document.getElementById("geo-star-motif");
+  const glideTrack = document.getElementById("philosophy-glide-track");
+  const floatingCta = document.getElementById("floating-cta-btn");
   let ticking = false;
 
   const update = () => {
     ticking = false;
     const doc = document.documentElement;
+    const sy = window.scrollY;
     const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-    const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    const ratio = Math.min(1, Math.max(0, sy / maxScroll));
     if (bar) {
       bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
     if (topbar) {
-      topbar.classList.toggle("is-scrolled", window.scrollY > 12);
+      topbar.classList.toggle("is-scrolled", sy > 42);
+    }
+    if (floatingCta) {
+      const nearBottom = sy + window.innerHeight > doc.scrollHeight - 240;
+      floatingCta.classList.toggle("is-visible", sy > 260 && !nearBottom);
+    }
+    if (heroCard && !heroCard.classList.contains("is-collapsed")) {
+      const heroRatio = Math.min(1, Math.max(0, sy / 540));
+      const scale = 1 - heroRatio * 0.14;
+      const rad = Math.round(heroRatio * 28);
+      heroCard.style.transform = `scale(${scale.toFixed(4)})`;
+      heroCard.style.borderRadius = `${rad}px`;
+      heroCard.style.boxShadow = heroRatio > 0.02 ? `0 28px 72px rgba(10, 18, 16, ${(heroRatio * 0.24).toFixed(3)})` : "none";
+    } else if (heroCard) {
+      heroCard.style.transform = "none";
+      heroCard.style.borderRadius = "0px";
+      heroCard.style.boxShadow = "none";
+    }
+    if (geoStar) {
+      geoStar.style.transform = `rotate(${(ratio * 420).toFixed(1)}deg)`;
+    }
+    if (glideTrack) {
+      const rect = glideTrack.getBoundingClientRect();
+      const viewCenter = window.innerHeight * 0.5;
+      const norm = Math.max(-1, Math.min(1, (rect.top - viewCenter) / window.innerHeight));
+      glideTrack.style.transform = `translate3d(${(-norm * 12).toFixed(1)}px, 0, 0)`;
     }
   };
 
@@ -252,6 +277,9 @@ function setupScrollytelling() {
 function setActiveView(viewId) {
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewId);
+  });
+  document.querySelectorAll(".drawer-nav-item").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.drawerView === viewId);
   });
   document.querySelectorAll(".view").forEach((el) => {
     const isMatch = el.id === `view-${viewId}`;
@@ -978,7 +1006,83 @@ class Molecule3DAnimator {
 const moleculeStages = {
   passport: null,
   concordance: null,
+  modal: null,
 };
+
+function showChartTooltip(html, clientX, clientY) {
+  const tip = document.getElementById("chart-tooltip");
+  if (!tip) return;
+  tip.innerHTML = html;
+  tip.classList.add("visible");
+  const pad = 16;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const rect = tip.getBoundingClientRect();
+  const left = Math.min(vw - rect.width - pad, Math.max(pad, clientX + 16));
+  const top = Math.min(vh - rect.height - pad, Math.max(pad, clientY - rect.height - 12));
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+function hideChartTooltip() {
+  const tip = document.getElementById("chart-tooltip");
+  if (tip) tip.classList.remove("visible");
+}
+
+function closeDrugPopupModal() {
+  const bd = document.getElementById("drug-modal-backdrop");
+  if (bd) {
+    bd.classList.remove("open");
+    bd.setAttribute("aria-hidden", "true");
+  }
+}
+
+function openDrugPopupModal({ drugId = "", drugName = "", perfRow = null }) {
+  const bd = document.getElementById("drug-modal-backdrop");
+  if (!bd) return;
+  const comp =
+    state.compounds.find((c) => drugId && c.drug_id === drugId) ||
+    state.compounds.find((c) => drugName && c.drug_name.toLowerCase() === drugName.toLowerCase());
+
+  const resolvedName = comp?.drug_name || drugName || drugId || "Compound";
+  const resolvedId = comp?.drug_id || drugId || "Registry";
+  const smi = comp?.canonical_smiles || "";
+
+  document.getElementById("drug-modal-title").textContent = resolvedName;
+  document.getElementById("drug-modal-sub").textContent =
+    `${resolvedId}${comp?.target ? ` · Target: ${comp.target}` : ""}${comp?.target_pathway ? ` · Pathway: ${comp.target_pathway}` : ""}`;
+
+  const rows = [];
+  if (comp?.target_mechanism) {
+    rows.push(`<div class="kv-row"><span>Mechanism</span><span class="mono">${esc(comp.target_mechanism)}</span></div>`);
+  }
+  if (smi) {
+    rows.push(`<div class="kv-row"><span>Canonical SMILES</span><span class="mono" style="word-break:break-all">${esc(smi)}</span></div>`);
+  }
+  if (comp?.inchikey) {
+    rows.push(`<div class="kv-row"><span>Verified InChIKey</span><span class="mono">${esc(comp.inchikey)}</span></div>`);
+  }
+  if (perfRow) {
+    rows.push(
+      `<div class="kv-row"><span>${esc(perfRow.model)} performance (${esc(perfRow.n_samples)} cells)</span><span class="mono">RMSE ${Number(perfRow.rmse).toFixed(5)} · Pearson ${perfRow.pearson !== "" ? Number(perfRow.pearson).toFixed(4) : "—"}</span></div>`
+    );
+  }
+  document.getElementById("drug-modal-details").innerHTML =
+    rows.join("") || `<div class="card-desc">Resolving structure descriptors via RDKit...</div>`;
+
+  bd.dataset.drugId = resolvedId;
+  bd.dataset.drugName = resolvedName;
+  bd.classList.add("open");
+  bd.setAttribute("aria-hidden", "false");
+
+  if (moleculeStages.modal) {
+    moleculeStages.modal.load({
+      smiles: smi || null,
+      drugName: resolvedName,
+      label: `${resolvedName} (${resolvedId})`,
+    });
+  }
+}
 
 /* ---------- Header Architecture Explainer Motion Film ---------- */
 const FILM_DURATION_SEC = 35.0;
@@ -1703,22 +1807,40 @@ function renderBenchmarkChart(models) {
     const bw = Math.max(2, Math.abs(xPos(v) - zeroX));
     const origin = v >= 0 ? "left center" : "right center";
     const isBest = m.model === "M4_GaussNNEns" || m.model === "M1_LightGBM";
-    const fill = v >= 0 ? (m.model === "M4_GaussNNEns" ? "#0f766e" : "#64748b") : "#cbd5e1";
-    const labelColor = isBest ? "#111827" : "#4b5565";
+    const fill = v >= 0 ? (m.model === "M4_GaussNNEns" ? "#0f766e" : "#525e57") : "#94a3b8";
+    const labelColor = isBest ? "#0f1512" : "#28332d";
     bars += `
-      <text x="${padL - 10}" y="${y + bh / 2 + 4}" text-anchor="end" font-size="11" font-family="IBM Plex Mono, monospace" fill="${labelColor}">${esc(m.model)}</text>
-      <rect class="bench-bar" style="transform-origin:${origin};--bar-delay:${i * 45}ms" x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" />
-      <text x="${(v >= 0 ? x1 + bw + 6 : x1 - 6).toFixed(1)}" y="${y + bh / 2 + 4}" text-anchor="${v >= 0 ? "start" : "end"}" font-size="11" font-family="IBM Plex Mono, monospace" fill="#4b5565">${v >= 0 ? "+" : ""}${v.toFixed(4)}</text>
+      <g class="bench-hover-row" data-midx="${i}" style="cursor:pointer">
+        <rect x="0" y="${(y - 2).toFixed(1)}" width="${w}" height="${rowH.toFixed(1)}" fill="transparent" />
+        <text x="${padL - 10}" y="${y + bh / 2 + 4}" text-anchor="end" font-size="11.5" font-weight="${isBest ? 600 : 500}" font-family="IBM Plex Mono, monospace" fill="${labelColor}">${esc(m.model)}</text>
+        <rect class="bench-bar" style="transform-origin:${origin};--bar-delay:${i * 45}ms" x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" />
+        <text x="${(v >= 0 ? x1 + bw + 6 : x1 - 6).toFixed(1)}" y="${y + bh / 2 + 4}" text-anchor="${v >= 0 ? "start" : "end"}" font-size="11.5" font-family="IBM Plex Mono, monospace" fill="#28332d">${v >= 0 ? "+" : ""}${v.toFixed(4)}</text>
+      </g>
     `;
   });
 
   host.innerHTML = `
     <svg viewBox="0 0 ${w} ${h}" width="100%" height="290" role="img" aria-label="Per-drug median Pearson by model">
-      <line x1="${zeroX.toFixed(1)}" y1="${padT}" x2="${zeroX.toFixed(1)}" y2="${h - padB}" stroke="rgba(17,24,39,0.22)" stroke-dasharray="3,3" />
+      <line x1="${zeroX.toFixed(1)}" y1="${padT}" x2="${zeroX.toFixed(1)}" y2="${h - padB}" stroke="rgba(15,21,18,0.28)" stroke-dasharray="3,3" />
       ${bars}
-      <text x="${zeroX.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="11" font-family="IBM Plex Mono, monospace" fill="#6b7487">0.00 (no cell-line signal)</text>
+      <text x="${zeroX.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="11.5" font-family="IBM Plex Mono, monospace" fill="#3e4a44">0.00 (no cell-line signal)</text>
     </svg>
   `;
+  host.querySelectorAll(".bench-hover-row").forEach((g) => {
+    const m = models[Number(g.dataset.midx)];
+    g.addEventListener("mousemove", (ev) => {
+      const pds = m.cv_per_drug_summary || {};
+      const html = `
+        <div class="ct-title">${esc(m.model)}</div>
+        <div class="ct-row"><span>OOF RMSE / R²</span><span>${m.cv_global_oof.rmse.toFixed(5)} / ${m.cv_global_oof.r2.toFixed(4)}</span></div>
+        <div class="ct-row"><span>Per-drug Pearson</span><span>${Number(pds.pearson?.median ?? 0).toFixed(4)}</span></div>
+        <div class="ct-row"><span>CTRPv2 Unseen RMSE</span><span>${m.external_ctrpv2.shared_drugs_unseen_cells.rmse.toFixed(5)}</span></div>
+        <div class="ct-note">Contract: ${esc(m.input_contract || "Standard")}</div>
+      `;
+      showChartTooltip(html, ev.clientX, ev.clientY);
+    });
+    g.addEventListener("mouseleave", hideChartTooltip);
+  });
   requestAnimationFrame(() => host.classList.add("is-drawn"));
 }
 
@@ -1727,8 +1849,8 @@ function renderCalibrationChart(rel) {
   const raw = rel.cv_uncertainty_quality.raw_calibration.curve;
   const cal = rel.cv_uncertainty_quality.calibrated_calibration.curve;
   const w = 640;
-  const h = 280;
-  const pad = 44;
+  const h = 290;
+  const pad = 46;
   const pw = w - pad * 2;
   const ph = h - pad * 2;
   const sx = (v) => pad + ((v - 0.45) / 0.55) * pw;
@@ -1740,30 +1862,100 @@ function renderCalibrationChart(rel) {
   const ticks = [0.5, 0.8, 0.9, 0.95]
     .map(
       (t) => `
-      <line x1="${pad}" y1="${sy(t).toFixed(1)}" x2="${w - pad}" y2="${sy(t).toFixed(1)}" stroke="rgba(17,24,39,0.06)" />
-      <text x="${pad - 8}" y="${sy(t) + 4}" text-anchor="end" font-size="11" font-family="IBM Plex Mono, monospace" fill="#6b7487">${(t * 100).toFixed(0)}%</text>
-      <text x="${sx(t).toFixed(1)}" y="${h - pad + 18}" text-anchor="middle" font-size="11" font-family="IBM Plex Mono, monospace" fill="#6b7487">${(t * 100).toFixed(0)}%</text>
+      <line x1="${pad}" y1="${sy(t).toFixed(1)}" x2="${w - pad}" y2="${sy(t).toFixed(1)}" stroke="rgba(15,21,18,0.08)" />
+      <text x="${pad - 8}" y="${sy(t) + 4}" text-anchor="end" font-size="11.5" font-family="IBM Plex Mono, monospace" fill="#3e4a44">${(t * 100).toFixed(0)}%</text>
+      <text x="${sx(t).toFixed(1)}" y="${h - pad + 18}" text-anchor="middle" font-size="11.5" font-family="IBM Plex Mono, monospace" fill="#3e4a44">${(t * 100).toFixed(0)}%</text>
     `
+    )
+    .join("");
+
+  const dotsRaw = raw
+    .map(
+      (p) =>
+        `<circle cx="${sx(p.nominal).toFixed(1)}" cy="${sy(p.observed).toFixed(1)}" r="3.5" fill="#64748b" />`
     )
     .join("");
 
   const dotsCal = cal
     .map(
       (p) =>
-        `<circle cx="${sx(p.nominal).toFixed(1)}" cy="${sy(p.observed).toFixed(1)}" r="4" fill="#0f766e" />`
+        `<circle cx="${sx(p.nominal).toFixed(1)}" cy="${sy(p.observed).toFixed(1)}" r="4.8" fill="#0f766e" stroke="#ffffff" stroke-width="1.5" />`
     )
     .join("");
 
   host.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h}" width="100%" height="280" role="img" aria-label="Prediction interval calibration curve">
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="290" role="img" aria-label="Prediction interval calibration curve">
       ${ticks}
-      <line x1="${sx(0.5)}" y1="${sy(0.5)}" x2="${sx(0.95)}" y2="${sy(0.95)}" stroke="#94a3b8" stroke-dasharray="4,4" stroke-width="1.5" />
-      <path d="${toPath(raw)}" fill="none" stroke="#94a3b8" stroke-width="2" />
-      <path class="cal-curve-path" d="${toPath(cal)}" fill="none" stroke="#0f766e" stroke-width="2.5" />
+      <line x1="${sx(0.5)}" y1="${sy(0.5)}" x2="${sx(0.95)}" y2="${sy(0.95)}" stroke="#64748b" stroke-dasharray="4,4" stroke-width="1.5" />
+      <path d="${toPath(raw)}" fill="none" stroke="#64748b" stroke-width="2" />
+      <path class="cal-curve-path" d="${toPath(cal)}" fill="none" stroke="#0f766e" stroke-width="2.7" />
+      ${dotsRaw}
       ${dotsCal}
-      <text x="${w - pad}" y="${pad + 12}" text-anchor="end" font-size="11" fill="#0f766e">Calibrated (solid) vs. Raw (grey)</text>
+      <line id="cal-hover-guide" x1="0" y1="${pad}" x2="0" y2="${h - pad}" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="3,3" style="opacity:0" />
+      <circle id="cal-hover-ring-cal" cx="0" cy="0" r="8" fill="none" stroke="#14b8a6" stroke-width="2" style="opacity:0" />
+      <circle id="cal-hover-ring-raw" cx="0" cy="0" r="6" fill="none" stroke="#64748b" stroke-width="1.8" style="opacity:0" />
+      <text x="${w - pad}" y="${pad + 10}" text-anchor="end" font-size="11.5" font-weight="500" fill="#0f766e">Calibrated (solid teal) vs. Raw (grey) — hover points for details</text>
+      <rect id="cal-hover-zone" x="${pad - 12}" y="${pad - 10}" width="${pw + 24}" height="${ph + 20}" fill="transparent" style="cursor:crosshair" />
     </svg>
   `;
+
+  const svgEl = host.querySelector("svg");
+  const guide = host.querySelector("#cal-hover-guide");
+  const ringCal = host.querySelector("#cal-hover-ring-cal");
+  const ringRaw = host.querySelector("#cal-hover-ring-raw");
+  const zone = host.querySelector("#cal-hover-zone");
+
+  if (svgEl && zone && cal.length) {
+    zone.addEventListener("mousemove", (ev) => {
+      const rect = svgEl.getBoundingClientRect();
+      const svgX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * w;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      cal.forEach((p, idx) => {
+        const d = Math.abs(sx(p.nominal) - svgX);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = idx;
+        }
+      });
+      const cp = cal[bestIdx];
+      const rp = raw[bestIdx] || raw.find((r) => Math.abs(r.nominal - cp.nominal) < 0.01);
+      const px = sx(cp.nominal);
+      const cy = sy(cp.observed);
+      if (guide) {
+        guide.setAttribute("x1", px.toFixed(1));
+        guide.setAttribute("x2", px.toFixed(1));
+        guide.style.opacity = "1";
+      }
+      if (ringCal) {
+        ringCal.setAttribute("cx", px.toFixed(1));
+        ringCal.setAttribute("cy", cy.toFixed(1));
+        ringCal.style.opacity = "1";
+      }
+      if (ringRaw && rp) {
+        ringRaw.setAttribute("cx", sx(rp.nominal).toFixed(1));
+        ringRaw.setAttribute("cy", sy(rp.observed).toFixed(1));
+        ringRaw.style.opacity = "1";
+      }
+      const diffCal = ((cp.observed - cp.nominal) * 100).toFixed(1);
+      const diffRaw = rp ? ((rp.observed - rp.nominal) * 100).toFixed(1) : null;
+      const html = `
+        <div class="ct-title">${(cp.nominal * 100).toFixed(0)}% NOMINAL PREDICTION INTERVAL</div>
+        <div class="ct-row"><span>Calibrated coverage</span><span>${(cp.observed * 100).toFixed(1)}% (${Number(diffCal) >= 0 ? "+" : ""}${diffCal}%)</span></div>
+        ${cp.mean_width != null ? `<div class="ct-row"><span>Calibrated AUC width</span><span>±${(cp.mean_width / 2).toFixed(4)} (${cp.mean_width.toFixed(4)} full)</span></div>` : ""}
+        ${rp ? `<div class="ct-row"><span>Raw uncalibrated</span><span>${(rp.observed * 100).toFixed(1)}% (${Number(diffRaw) >= 0 ? "+" : ""}${diffRaw}%)</span></div>` : ""}
+        ${rp && rp.mean_width != null ? `<div class="ct-row"><span>Raw AUC width</span><span>${rp.mean_width.toFixed(4)}</span></div>` : ""}
+        <div class="ct-note">Residual scaling aligns empirical 90% coverage from ${(rp ? rp.observed * 100 : 92.9).toFixed(1)}% → ${(cp.observed * 100).toFixed(1)}% with tighter intervals (RMSCE 0.02665).</div>
+      `;
+      showChartTooltip(html, ev.clientX, ev.clientY);
+    });
+    zone.addEventListener("mouseleave", () => {
+      if (guide) guide.style.opacity = "0";
+      if (ringCal) ringCal.style.opacity = "0";
+      if (ringRaw) ringRaw.style.opacity = "0";
+      hideChartTooltip();
+    });
+  }
 
   const pathEl = host.querySelector(".cal-curve-path");
   if (pathEl && typeof pathEl.getTotalLength === "function") {
@@ -1861,9 +2053,15 @@ function renderPerDrugTable() {
   const tbody = document.querySelector("#per-drug-table tbody");
   tbody.innerHTML = rows
     .map(
-      (r) => `
+      (r, idx) => `
       <tr>
-        <td><strong>${esc(r.drug_name)}</strong> <span class="mono" style="color:var(--text-muted)">${esc(r.drug_id)}</span></td>
+        <td>
+          <button type="button" class="drug-link-btn pd-drug-trigger" data-ridx="${idx}" title="Inspect 3D chemical structure of ${esc(r.drug_name)}">
+            <strong>${esc(r.drug_name)}</strong>
+            <span class="mono" style="color:var(--text-muted)">${esc(r.drug_id)}</span>
+            <span class="drug-pop-hint">3D</span>
+          </button>
+        </td>
         <td class="num">${esc(r.n_samples)}</td>
         <td class="num">${Number(r.rmse).toFixed(5)}</td>
         <td class="num">${r.baseline_rmse !== "" ? Number(r.baseline_rmse).toFixed(5) : "—"}</td>
@@ -1874,6 +2072,12 @@ function renderPerDrugTable() {
     `
     )
     .join("");
+  tbody.querySelectorAll(".pd-drug-trigger").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const r = rows[Number(btn.dataset.ridx)];
+      if (r) openDrugPopupModal({ drugId: r.drug_id, drugName: r.drug_name, perfRow: r });
+    });
+  });
 }
 
 function renderReliabilityView() {
@@ -2481,6 +2685,8 @@ function clearProfileChannelBoxes(prefix, keepStatus = false) {
   if (!keepStatus) {
     const stEl = document.getElementById(`${prefix}-file-status`);
     if (stEl) stEl.textContent = "Using manual editor text";
+    const lblEl = document.getElementById(`${prefix}-file-name-label`);
+    if (lblEl) lblEl.textContent = "Drop patient NGS report or browse";
   }
 }
 
@@ -2522,6 +2728,8 @@ function handleProfileFileUpload(file, prefix) {
   if (smpEl) smpEl.value = stem;
 
   const stEl = document.getElementById(`${prefix}-file-status`);
+  const lblEl = document.getElementById(`${prefix}-file-name-label`);
+  if (lblEl) lblEl.textContent = `Selected: ${file.name}`;
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   if (ext === "pdf") {
     const reader = new FileReader();
@@ -2936,6 +3144,83 @@ async function init() {
   setupScrollTelemetry();
   setupScrollytelling();
 
+  // Editorial Drawer, Hero CTAs, and Spotlight Findings Carousel
+  const drawer = document.getElementById("editorial-drawer");
+  const backdrop = document.getElementById("drawer-backdrop");
+  const toggleDrawer = (open) => {
+    drawer?.classList.toggle("open", open);
+    backdrop?.classList.toggle("open", open);
+  };
+  document.getElementById("drawer-open-btn")?.addEventListener("click", () => toggleDrawer(true));
+  document.getElementById("drawer-close-btn")?.addEventListener("click", () => toggleDrawer(false));
+  backdrop?.addEventListener("click", () => toggleDrawer(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") toggleDrawer(false);
+  });
+
+  const scrollToWorkbench = () => {
+    const navBar = document.getElementById("workbench-nav");
+    if (navBar) {
+      const y = navBar.getBoundingClientRect().top + window.scrollY - 72;
+      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    }
+  };
+
+  document.querySelectorAll("[data-drawer-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setActiveView(btn.dataset.drawerView);
+      toggleDrawer(false);
+      scrollToWorkbench();
+    });
+  });
+
+  document.getElementById("brand-top-btn")?.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  document.getElementById("hero-explore-btn")?.addEventListener("click", scrollToWorkbench);
+  const jumpConc = () => {
+    setActiveView("concordance");
+    scrollToWorkbench();
+  };
+  document.getElementById("hero-concordance-btn")?.addEventListener("click", jumpConc);
+  document.getElementById("floating-cta-btn")?.addEventListener("click", jumpConc);
+
+  const spotlightItems = [
+    {
+      kicker: "VERIFIED FINDING 01 / 03",
+      quote: "“Drug averages alone explain 54.7% of global variance—making per-drug ranking mandatory to measure real cellular biology.”",
+      detail: "M0_PerDrugMean reaches OOF R² 0.5465 with zero cell-line biology (per-drug Pearson -0.1646), while M4_GaussNNEns achieves +0.1841 per-drug Pearson across 216 compounds.",
+      counter: "01 · GDSC2 / CTRPv2 Benchmark",
+    },
+    {
+      kicker: "VERIFIED FINDING 02 / 03",
+      quote: "“Calibrated deep ensembles + OOD gates cut top-decile error by 97.9% while isolating 78.4% of novel scaffolds.”",
+      detail: "M4_GaussNNEns reaches 89.6% empirical 90%-interval coverage in-domain and abstains fail-closed when PCA distance or Tanimoto similarity exits validated chemical space.",
+      counter: "02 · Uncertainty & Domain Fit",
+    },
+    {
+      kicker: "VERIFIED FINDING 03 / 03",
+      quote: "“Patient NGS files are never forced to match: missing analytes stay unmeasured, and bypass pathways surface beside support.”",
+      detail: "Tested on real TCGA/GDC WXS .maf cohorts, Modules A–F preserve HGVS nomenclature, match EGFR p.E746_A750del to Osimertinib, and report explicit translational gaps.",
+      counter: "03 · Patient Concordance Scope",
+    },
+  ];
+  let spotIdx = 0;
+  const renderSpotlight = (idx) => {
+    spotIdx = (idx + spotlightItems.length) % spotlightItems.length;
+    const item = spotlightItems[spotIdx];
+    const kEl = document.getElementById("spotlight-kicker");
+    const qEl = document.getElementById("spotlight-quote");
+    const dEl = document.getElementById("spotlight-detail");
+    const cEl = document.getElementById("spotlight-counter");
+    if (kEl) kEl.textContent = item.kicker;
+    if (qEl) qEl.textContent = item.quote;
+    if (dEl) dEl.textContent = item.detail;
+    if (cEl) cEl.textContent = item.counter;
+  };
+  document.getElementById("spotlight-prev")?.addEventListener("click", () => renderSpotlight(spotIdx - 1));
+  document.getElementById("spotlight-next")?.addEventListener("click", () => renderSpotlight(spotIdx + 1));
+
   moleculeStages.passport = new Molecule3DAnimator({
     canvasId: "passport-mol-canvas",
     metaId: "passport-mol-meta",
@@ -2952,9 +3237,78 @@ async function init() {
     spinBtnId: "conc-mol-spin",
     resetBtnId: "conc-mol-reset",
   });
+  moleculeStages.modal = new Molecule3DAnimator({
+    canvasId: "modal-mol-canvas",
+    metaId: "modal-mol-meta",
+    titleId: "modal-mol-title",
+    badgeId: "modal-mol-badge",
+    spinBtnId: "modal-mol-spin",
+    resetBtnId: "modal-mol-reset",
+  });
+
+  // Drug 3D Modal Controls & Escape handler
+  const modalBd = document.getElementById("drug-modal-backdrop");
+  document.getElementById("drug-modal-close")?.addEventListener("click", closeDrugPopupModal);
+  modalBd?.addEventListener("click", (ev) => {
+    if (ev.target === modalBd) closeDrugPopupModal();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeDrugPopupModal();
+  });
+  document.getElementById("drug-modal-passport-btn")?.addEventListener("click", () => {
+    const did = modalBd?.dataset.drugId || "";
+    const dname = modalBd?.dataset.drugName || "";
+    closeDrugPopupModal();
+    setActiveView("passport");
+    const ds = document.getElementById("drug-search");
+    if (ds) {
+      ds.value = dname;
+      populateCatalogControls();
+      const sel = document.getElementById("drug-select");
+      if (sel && did && [...sel.options].some((o) => o.value === did)) {
+        sel.value = did;
+        updateSpecimenStrip();
+      }
+    }
+    scrollToWorkbench();
+  });
+  document.getElementById("drug-modal-conc-btn")?.addEventListener("click", () => {
+    const dname = modalBd?.dataset.drugName || "";
+    closeDrugPopupModal();
+    setActiveView("concordance");
+    const cd = document.getElementById("conc-drug-name");
+    if (cd && dname) {
+      cd.value = dname;
+      moleculeStages.concordance?.load({ drugName: dname, label: `${dname} · Prescribed Compound` });
+    }
+    scrollToWorkbench();
+  });
+
+  // Styled Dropzone drag-over affordance
+  [
+    ["pt-dropzone", "pt"],
+    ["conc-dropzone", "conc"],
+  ].forEach(([dzId, prefix]) => {
+    const dz = document.getElementById(dzId);
+    if (!dz) return;
+    dz.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+      dz.classList.add("is-dragover");
+    });
+    dz.addEventListener("dragleave", () => dz.classList.remove("is-dragover"));
+    dz.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      dz.classList.remove("is-dragover");
+      const file = ev.dataTransfer?.files?.[0];
+      if (file) handleProfileFileUpload(file, prefix);
+    });
+  });
 
   const health = await fetch("/health").then((r) => r.json());
-  document.getElementById("sb-audit").textContent = health.audit_chain_ok ? "VERIFIED" : "FAILED";
+  const auditTxt = health.audit_chain_ok ? "VERIFIED" : "FAILED";
+  document.getElementById("sb-audit").textContent = auditTxt;
+  const hdrAudit = document.getElementById("hdr-audit");
+  if (hdrAudit) hdrAudit.textContent = auditTxt;
   document.getElementById("sb-db").textContent = health.database_backend || "sqlite";
 
   if (!state.apiKey) {
