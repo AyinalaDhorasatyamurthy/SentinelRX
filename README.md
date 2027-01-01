@@ -7,12 +7,12 @@ A reproducible, multi-modal preclinical oncology drug-response and evidence conc
 
 ---
 
-## Live 45s Workbench Walkthrough (1080p HD)
+## Live 57s Workbench Walkthrough (1080p HD)
 
-[![Watch SentinelRX 45s Workbench Demo](docs/assets/sentinelrx_demo_preview.gif)](docs/assets/SentinelRX_Workbench_Showcase_45s.mp4)
+[![Watch SentinelRX 57s Workbench Demo](docs/assets/sentinelrx_demo_preview.gif)](docs/assets/SentinelRX_Workbench_Showcase_57s.mp4)
 
-- **Watch Full 1080p MP4 (45s):** [docs/assets/SentinelRX_Workbench_Showcase_45s.mp4](docs/assets/SentinelRX_Workbench_Showcase_45s.mp4) (`1920×1080`, 30 fps)
-- Covers the redesigned editorial workbench: Bespoke **DNA Double-Helix Logo** & full-bleed Hero Shrink-Expand Portal → 3D Chemistry Motion Reel & Clickable **3D Compound Popups** (Tozasertib, ABT737, Erlotinib) → **Interactive Calibration & Benchmark Hover Tooltips** → **Patient Profile (Module A)** with styled file dropzones (`HER2 → ERBB2`, tri-state `0.0` vs. `not_measured`) → **Drug Concordance on Real TCGA/GDC `.maf`** (Osimertinib + Reactome bypass) → **Compound-Swap Blocking & Hash-Chained Audit Trail**.
+- **Watch Full 1080p MP4 (57s):** [docs/assets/SentinelRX_Workbench_Showcase_57s.mp4](docs/assets/SentinelRX_Workbench_Showcase_57s.mp4) (`1920×1080`, 30 fps)
+- Covers the redesigned editorial workbench at an unhurried pace: Bespoke **DNA Double-Helix Logo** & full-bleed Hero Shrink-Expand Portal → 3D Chemistry Motion Reel & Interactive **Benchmark Bar Hover Tooltips** → Clickable **Rotatable 3D Drug Compound Popups** (`Tozasertib` conformer drag) → **Crosshair Calibration Hover (`89.6% @ 90%`) & Reactome XAI** → **Patient Profile (Module A)** with styled file dropzones (`HER2 → ERBB2`, tri-state `0.0` vs. `not_measured`) → Slide-Over Drawer & **Drug Concordance on Real TCGA/GDC `.maf`** (`Osimertinib` + bypasses) → **Compound-Swap Blocking & Monumental Footer**.
 
 ---
 
